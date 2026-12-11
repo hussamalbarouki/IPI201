@@ -19,6 +19,9 @@ cp public/build/assets/* "$web_dir/build/assets/"
 cp public/media/* "$web_dir/media/"
 chmod 644 "$web_dir"/build/assets/* "$web_dir"/media/*
 cp public/.htaccess "$web_dir/.htaccess.next"
+if [[ -f "$backup_dir/.htaccess" ]]; then
+    sed -n '/^# php -- BEGIN cPanel-generated handler/,/^# php -- END cPanel-generated handler/p' "$backup_dir/.htaccess" >> "$web_dir/.htaccess.next"
+fi
 echo 'DirectoryIndex index.php index.html' >> "$web_dir/.htaccess.next"
 printf "<?php\nrequire '%s/public/index.php';\n" "$release_dir" > "$web_dir/index.php.next"
 chmod 644 "$web_dir/index.php.next" "$web_dir/.htaccess.next"
