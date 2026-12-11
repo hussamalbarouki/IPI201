@@ -4,11 +4,12 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\LogController;
 use App\Http\Middleware\ActiveRole;
 use App\Services\AIService;
+use App\Models\SiteSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 foreach (['/', '/register', '/reset'] as $page) {
-    Route::get($page, fn () => response()->view('gym')->header('Cache-Control', 'private, no-store'));
+    Route::get($page, fn () => response()->view('gym', ['settings' => SiteSettings::current()])->header('Cache-Control', 'private, no-store'));
 }
 Route::pattern('kind', 'activity|meal');
 Route::pattern('id', '[0-9]+');
@@ -35,6 +36,9 @@ Route::prefix('api')->group(function () {
     });
     Route::middleware(ActiveRole::class.':admin')->group(function () {
         Route::get('coach/overview', [AccountController::class, 'overview']);
+        Route::get('coach/settings', fn () => SiteSettings::current());
+        Route::put('coach/settings', [AccountController::class, 'saveSettings']);
+        Route::post('accounts', [AccountController::class, 'addPlayer']);
         Route::get('accounts', [AccountController::class, 'accounts']);
         Route::put('accounts/{id}', [AccountController::class, 'manage']);
     });

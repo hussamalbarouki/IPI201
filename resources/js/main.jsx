@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {Auth} from './Auth'
 import {Profile} from './Accounts'
-import {CoachOverview,Players} from './Coach'
+import {CoachOverview,Players,Settings} from './Coach'
 import {Dashboard} from './Dashboard'
 import {Assistant} from './Assistant'
 import {Records,RecordForm} from './Records'
@@ -12,7 +12,7 @@ import {GlassDropdownMenu,GlassDropdownMenuTrigger,GlassDropdownMenuContent,Glas
 import '../css/app.css'
 
 const playerTabs = {home:'الرئيسية',activity:'النشاط',meal:'الوجبات',assistant:'المساعد',profile:'ملفي'}
-const coachTabs = {home:'نظرة عامة',players:'اللاعبون',limits:'حصص المساعد'}
+const coachTabs = {home:'نظرة عامة',players:'اللاعبون',limits:'حصص المساعد',settings:'إعدادات الموقع'}
 
 function Workspace({initialUser}) {
   const [user,setUser] = useState(initialUser)
@@ -42,7 +42,7 @@ function Workspace({initialUser}) {
     </GlassDropdownMenuContent></GlassDropdownMenu></div></div></header>
     <div className="club-body"><nav className="club-tabs" aria-label="أقسام اللوحة"><GlassTabs aria-label="أقسام اللوحة" options={options} value={tab} onValueChange={navigate} size="lg"/></nav>
     <ErrorText text={logout.error}/><section key={tab} className="club-page">
-    {coach ? (tab === 'home' ? <CoachOverview navigate={navigate}/> : <Players limits={tab === 'limits'}/>) :
+    {coach ? (tab === 'home' ? <CoachOverview navigate={navigate}/> : tab === 'settings' ? <Settings/> : <Players limits={tab === 'limits'}/>) :
       tab === 'home' ? <Dashboard {...shared}/> : tab === 'assistant' ? <Assistant {...shared}/> : tab === 'profile' ? <Profile user={user} setUser={setUser}/> : <Records kind={tab} {...shared}/>}
     </section>{editor && <RecordForm {...editor} close={() => setEditor(null)} saved={() => {setEditor(null);refresh()}}/>}</div></div>
 }

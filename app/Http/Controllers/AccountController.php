@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Models\SiteSettings;
 use App\Services\PasswordResetService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,12 +14,40 @@ class AccountController
 {
     public function register(Request $request)
     {
-        $data = $request->validate(['name' => 'required|string|max:120', 'email' => 'required|email|max:190|unique:users', 'password' => 'required|string|min:8|max:72']);
-        abort_if(strtolower($data['email']) === User::COACH_EMAIL, 422, 'هذا البريد مخصص لحساب المدرب.');
-        $user = User::create($data)->refresh();
+        $settings = SiteSettings::current();
+        abort_unless($settings->registration_open, 403, 'التسجيل العام مغلق حالياً.');
+        $user = $this->createPlayer($request, $settings);
         Auth::login($user);
         $request->session()->regenerate();
         return $user;
+    }
+
+    private function createPlayer(Request $request, SiteSettings $settings): User
+    {
+        $data = $request->validate(['name' => 'required|string|max:120', 'email' => 'required|email|max:190|unique:users', 'password' => 'required|string|min:8|max:72']);
+        abort_if(strtolower($data['email']) === User::COACH_EMAIL, 422, 'هذا البريد مخصص لحساب المدرب.');
+        $user = new User($data);
+        $user->ai_daily_limit = $settings->default_daily_limit;
+        $user->save();
+        return $user->refresh();
+    }
+
+    public function addPlayer(Request $request)
+    {
+        $player = $this->createPlayer($request, SiteSettings::current());
+        return response()->json($player->only(['id', 'name', 'email', 'status', 'ai_daily_limit']), 201);
+    }
+
+    public function saveSettings(Request $request)
+    {
+        $settings = SiteSettings::current();
+        $settings->update($request->validate([
+            'site_name' => 'required|string|max:80',
+            'registration_open' => 'required|boolean',
+            'assistant_enabled' => 'required|boolean',
+            'default_daily_limit' => 'required|integer|min:0|max:2147483647',
+        ]));
+        return $settings;
     }
 
     public function login(Request $request)
@@ -80,7 +109,12 @@ class AccountController
 
     public function manage(Request $request, int $id)
     {
-        $data = $request->validate(['status' => ['required_without:ai_daily_limit', Rule::in(['active', 'disabled'])], 'ai_daily_limit' => 'required_without:status|integer|min:0|max:2147483647']);
+        $data = $request->validate([
+            'name' => 'sometimes|required|string|max:120',
+            'status' => ['sometimes', 'required', Rule::in(['active', 'disabled'])],
+            'ai_daily_limit' => 'sometimes|required|integer|min:0|max:2147483647',
+        ]);
+        abort_if(!$data, 422, 'لم تُحدّد بيانات للتعديل.');
         User::where('role', 'trainee')->findOrFail($id)->forceFill($data)->save();
         return response()->noContent();
     }

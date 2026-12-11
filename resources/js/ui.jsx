@@ -76,7 +76,7 @@ export function Period({ value, onChange }) {
 }
 export function ErrorText({ text }) { return text ? <p className="error" role="alert">{text}</p> : null }
 export function Modal({ title, children, close }) {
-  return <GlassDialog open onOpenChange={open => { if (!open) close() }}><GlassDialogContent className="gym-dialog"><GlassDialogTitle>{title}</GlassDialogTitle>{children}</GlassDialogContent></GlassDialog>
+  return <GlassDialog open onOpenChange={open => { if (!open) close() }}><GlassDialogContent className="gym-dialog"><GlassDialogTitle>{title}</GlassDialogTitle><div className="dialog-scroll">{children}</div></GlassDialogContent></GlassDialog>
 }
 export function Pager({ data, setPage }) {
   return data.last_page > 1 && <div className="actions"><Button disabled={data.current_page === 1} onClick={() => setPage(data.current_page-1)}>السابق</Button><span>{number(data.current_page)} / {number(data.last_page)}</span><Button disabled={data.current_page === data.last_page} onClick={() => setPage(data.current_page+1)}>التالي</Button></div>

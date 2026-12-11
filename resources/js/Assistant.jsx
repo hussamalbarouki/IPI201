@@ -15,11 +15,12 @@ export function Assistant({period,setPeriod}) {
   }
   return <><h1>المساعد الذكي</h1><section className="panel stack">
     {data && <p className="balance">الطلبات المتبقية اليوم <strong>{number(data.remaining)}</strong></p>}
+    {data?.enabled === false && <p>المساعد متوقف مؤقتاً.</p>}
     {data?.remaining === 0 && <p>يتجدد الرصيد عند منتصف الليل بتوقيت دمشق.</p>}
     <Period value={period} onChange={setPeriod}/>
     <form className="stack" onSubmit={e => {e.preventDefault(); action.run(async () => {setAnswer(''); setPreview(await api('assistant/preview','POST',{...period,question}))})}}>
       <Field label="السؤال" required value={question} maxLength={2000} onChange={setQuestion}/>
-      <Button primary type="submit" disabled={!data?.remaining || action.busy}>معاينة المشاركة</Button>
+      <Button primary type="submit" disabled={!data?.enabled || !data?.remaining || action.busy}>معاينة المشاركة</Button>
     </form><ErrorText text={error || action.error}/>
     {answer && <section aria-live="polite"><h2>رد المساعد</h2><p className="answer">{answer}</p></section>}
     </section>{preview && <Modal title="مشاركة الملخص مع DeepSeek" close={() => !action.busy && setPreview(null)}><dl>{Object.entries(preview.payload).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 'غير محدد'}</dd></div>)}</dl><p>الطلبات المتبقية اليوم: {number(preview.remaining)}</p><div className="actions"><Button primary disabled={action.busy} onClick={() => action.run(send)}>موافقة وإرسال</Button><Button disabled={action.busy} onClick={() => setPreview(null)}>إلغاء</Button></div></Modal>}</>

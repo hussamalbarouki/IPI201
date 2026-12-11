@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Models\SiteSettings;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ class AIService
     {
         $now = now('Asia/Damascus');
         $used = DB::table('ai_daily_usage')->where('user_id', $user->id)->where('usage_date', $now->toDateString())->value('used_count') ?? 0;
-        return ['remaining' => max(0, $user->ai_daily_limit - $used), 'renews_at' => $now->addDay()->startOfDay()->toIso8601String()];
+        return ['enabled' => SiteSettings::current()->assistant_enabled, 'remaining' => max(0, $user->ai_daily_limit - $used), 'renews_at' => $now->addDay()->startOfDay()->toIso8601String()];
     }
 
     private function payload(User $user, array $data): array
@@ -32,10 +33,12 @@ class AIService
 
     public function preview(User $user, array $data): array
     {
+        $balance = $this->balance($user);
+        abort_unless($balance['enabled'], 503, 'المساعد متوقف مؤقتاً.');
         $payload = $this->payload($user, $data);
         $ticket = Str::random(48);
         Cache::put("preview:$user->id:$ticket", $this->digest($payload), now()->addMinutes(10));
-        return ['ticket' => $ticket, 'payload' => $payload] + $this->balance($user);
+        return ['ticket' => $ticket, 'payload' => $payload] + $balance;
     }
 
     public function answer(User $user, array $data): array
@@ -46,7 +49,9 @@ class AIService
             $user->refresh();
             abort_unless($user->status === 'active', 403);
             $day = now('Asia/Damascus')->toDateString();
-            abort_if($this->balance($user)['remaining'] < 1, 429, 'نفد رصيد اليوم. يتجدد عند منتصف الليل بتوقيت دمشق.');
+            $balance = $this->balance($user);
+            abort_unless($balance['enabled'], 503, 'المساعد متوقف مؤقتاً.');
+            abort_if($balance['remaining'] < 1, 429, 'نفد رصيد اليوم. يتجدد عند منتصف الليل بتوقيت دمشق.');
             $payload = $this->payload($user, $data);
             $digest = Cache::pull('preview:'.$user->id.':'.$data['ticket']);
             abort_unless(is_string($digest) && hash_equals($digest, $this->digest($payload)), 409, 'يلزم تجديد معاينة المشاركة.');

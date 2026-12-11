@@ -6,8 +6,8 @@
 <link rel="icon" type="image/jpeg" href="/media/hussam-gym-logo.jpg">
 <meta name="theme-color" content="#172e24">
 <meta name="referrer" content="no-referrer">
-<title>Hussam Gym | النشاط والتغذية</title>
-<script>window.gymUser = {{ Illuminate\Support\Js::from(auth()->user()?->status === 'active' && (auth()->user()->role === 'trainee' || auth()->user()->isCoach()) ? auth()->user() : null) }};</script>
+<title>{{ $settings->site_name }} | النشاط والتغذية</title>
+<script>window.gymSite = {{ Illuminate\Support\Js::from($settings->only(['site_name', 'registration_open'])) }}; window.gymUser = {{ Illuminate\Support\Js::from(auth()->user()?->status === 'active' && (auth()->user()->role === 'trainee' || auth()->user()->isCoach()) ? auth()->user() : null) }};</script>
 @vite('resources/js/main.jsx')
 </head>
 <body><main id="root"></main></body>

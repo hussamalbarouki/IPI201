@@ -13,7 +13,9 @@ export function RecordForm({ kind, row, close, saved }) {
   }
   return <Modal title={(row ? 'تعديل ' : 'إضافة ') + names[kind]} close={close}><form className="stack" onSubmit={e => { e.preventDefault(); action.run(save) }}>
     <Field label={kind === 'activity' ? 'اسم النشاط' : 'اسم الوجبة'} required maxLength={120} value={form.name} onChange={update('name')}/>
-    <Day label="التاريخ" value={form[date]} onChange={update(date)}/>
+    <details className="record-date"><summary>التاريخ <bdi>{form[date]}</bdi></summary>
+      <Day label="تحديد التاريخ" value={form[date]} onChange={update(date)}/>
+    </details>
     <Field label={kind === 'activity' ? 'المدة بالدقائق' : 'السعرات الحرارية (اختياري)'} type="number" step="1" min={kind === 'activity' ? 1 : 0} required={kind === 'activity'} value={form[value]} onChange={update(value)}/>
     <Field label="ملاحظة (اختياري)" value={form.note} onChange={update('note')}/>
     <ErrorText text={action.error}/><div className="actions"><Button primary type="submit" disabled={action.busy}>حفظ</Button><Button onClick={close}>إلغاء</Button></div>

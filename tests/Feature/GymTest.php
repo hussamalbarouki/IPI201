@@ -42,6 +42,25 @@ class GymTest extends TestCase
         $this->getJson('/api/coach/overview')->assertJsonPath('disabled', 1);
     }
 
+    public function test_site_settings_control_registration_and_new_player_defaults(): void
+    {
+        $coach = $this->user(User::COACH_EMAIL);
+        $coach->forceFill(['role' => 'admin'])->save();
+        $settings = ['site_name' => 'نادي حسام', 'registration_open' => false, 'assistant_enabled' => false, 'default_daily_limit' => 8];
+        $this->actingAs($coach)->putJson('/api/coach/settings', $settings)->assertOk();
+        $this->getJson('/api/coach/settings')->assertJsonPath('default_daily_limit', 8);
+        $player = ['name' => 'لاعب', 'email' => 'new@example.test', 'password' => 'test-password'];
+        $this->postJson('/api/register', $player)->assertForbidden();
+        $this->postJson('/api/accounts', $player)->assertCreated()->assertJsonPath('ai_daily_limit', 8);
+        $this->getJson('/api/me')->assertJsonPath('role', 'admin');
+        $this->putJson('/api/coach/settings', array_merge($settings, ['registration_open' => true]))->assertOk();
+        $this->postJson('/api/register', array_merge($player, ['email' => 'second@example.test']))->assertCreated()->assertJsonPath('ai_daily_limit', 8);
+        $this->getJson('/api/assistant')->assertJsonPath('enabled', false);
+        $this->postJson('/api/assistant/preview', self::QUESTION)->assertStatus(503);
+        $this->putJson('/api/coach/settings', $settings)->assertForbidden();
+        $this->postJson('/api/accounts', $player)->assertForbidden();
+    }
+
     public function test_account_lifecycle_and_role_separation(): void
     {
         $credentials = ['email' => 'trainee@example.test', 'password' => 'test-password'];
