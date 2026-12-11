@@ -7,6 +7,7 @@ export type GlassButtonSize = 'sm' | 'md' | 'lg' | 'xl';
 export type GlassButtonProps = {
     children?: ReactNode;
     material?: GlassMaterial;
+    staticSurface?: boolean;
     size?: GlassButtonSize;
     icon?: ReactNode;
     iconPosition?: 'start' | 'end';
@@ -26,14 +27,14 @@ const fallback: Record<GlassMaterial, string> = {
     clear: 'border border-black/10 bg-white/60 text-neutral-900 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
     tinted: '',
 };
-export function GlassButton({ children, material = 'clear', size = 'md', icon, iconPosition = 'end', tint, pull = true, asChild = false, tempo, className = '', type = 'button', ...rest }: GlassButtonProps) {
+export function GlassButton({ children, material = 'clear', size = 'md', staticSurface = false, icon, iconPosition = 'end', tint, pull = true, asChild = false, tempo, className = '', type = 'button', ...rest }: GlassButtonProps) {
     const own = asChild ? `${(Children.only(children) as ReactElement<{
         className?: string;
     }>).props.className ?? ''} ${className}` : className;
     const corners = /(^|\s)!?rounded-/.test(own) ? '' : 'rounded-full';
     const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]}`;
     const content = (label: ReactNode) => (<>
-      <GlassLayer material={material} tint={tint} pull={pull}/>
+      {!staticSurface && <GlassLayer material={material} tint={tint} pull={pull}/>}
       
       {icon && iconPosition === 'start' && <GlassSwap>{icon}</GlassSwap>}
       <GlassSwap>{label}</GlassSwap>

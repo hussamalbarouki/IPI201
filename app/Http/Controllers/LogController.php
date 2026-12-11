@@ -18,7 +18,19 @@ class LogController
     public function index(Request $request, StatisticsService $service, string $kind)
     {
         $query = $service->records($request->user()->id, $kind, $request->validate(self::PERIOD));
-        return $query->orderByDesc($kind.'_date')->orderByDesc('id')->paginate(20);
+        $page = null;
+        if ($request->filled('focus') && !$request->has('page')) {
+            $id = $request->validate(['focus' => 'required|integer|min:1'])['focus'];
+            $date = $kind.'_date';
+            $target = (clone $query)->where('id', $id)->first();
+            if ($target) {
+                $before = (clone $query)->where(function ($ahead) use ($date, $target) {
+                    $ahead->where($date, '>', $target->$date)->orWhere(fn ($same) => $same->where($date, $target->$date)->where('id', '>', $target->id));
+                })->count();
+                $page = intdiv($before, 20) + 1;
+            }
+        }
+        return $query->orderByDesc($kind.'_date')->orderByDesc('id')->paginate(20, ['*'], 'page', $page);
     }
 
     public function save(Request $request, string $kind, ?int $id = null)
@@ -28,13 +40,13 @@ class LogController
         $data = $request->validate($rules);
         $table = DB::table($kind.'_logs');
         if ($id === null) {
-            $table->insert($data + ['user_id' => $request->user()->id]);
+            $id = $table->insertGetId($data + ['user_id' => $request->user()->id]);
         } else {
             $row = $table->where('user_id', $request->user()->id)->where('id', $id);
             abort_unless($row->exists(), 404);
             $row->update($data);
         }
-        return response()->noContent();
+        return response()->noContent()->header('X-Record-Id', (string) $id);
     }
 
     public function delete(Request $request, string $kind, int $id)

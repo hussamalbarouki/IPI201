@@ -31,8 +31,8 @@ Route::prefix('api')->group(function () {
         Route::put('logs/{kind}/{id}', [LogController::class, 'save']);
         Route::delete('logs/{kind}/{id}', [LogController::class, 'delete']);
         Route::get('assistant', fn (Request $r, AIService $ai) => $ai->balance($r->user()));
-        Route::post('assistant/preview', fn (Request $r, AIService $ai) => $ai->preview($r->user(), $r->validate(LogController::PERIOD + ['question' => 'required|string|max:2000'])));
-        Route::post('assistant/answer', fn (Request $r, AIService $ai) => $ai->answer($r->user(), $r->validate(LogController::PERIOD + ['question' => 'required|string|max:2000', 'ticket' => 'required|string|size:48', 'consent' => 'accepted'])));
+        Route::post('assistant/preview', fn (Request $r, AIService $ai) => $ai->preview($r->user(), $r->validate(LogController::PERIOD + ['scope' => 'sometimes|required|in:both,activity,meal', 'question' => 'required|string|max:2000'])));
+        Route::post('assistant/answer', fn (Request $r, AIService $ai) => $ai->answer($r->user(), $r->validate(LogController::PERIOD + ['scope' => 'sometimes|required|in:both,activity,meal', 'question' => 'required|string|max:2000', 'ticket' => 'required|string|size:48', 'consent' => 'accepted'])));
     });
     Route::middleware(ActiveRole::class.':admin')->group(function () {
         Route::get('coach/overview', [AccountController::class, 'overview']);

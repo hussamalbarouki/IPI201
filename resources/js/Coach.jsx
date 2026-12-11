@@ -1,12 +1,12 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { api, Button, ErrorText, Field, GlassSelect, Modal, Pager, number, useAction, useLoad } from './ui'
 
 const states = [{value:'active',label:'نشط'}, {value:'disabled',label:'معطّل'}]
 
-export function CoachOverview({navigate}) {
-  const {data,error} = useLoad('coach/overview')
-  return <><header className="hero coach-hero"><div><p>حسام الباروكي</p><h1>لوحة المدرب والإدارة</h1></div></header>
-    <h2>ملخص الفريق</h2><ErrorText text={error}/>
+export function CoachOverview({navigate,add}) {
+  const {data,error,retry} = useLoad('coach/overview')
+  return <><header className="hero coach-hero"><div><p>حسام الباروكي</p><h1>لوحة المدرب والإدارة</h1><Button onClick={add}>إضافة لاعب</Button></div></header>
+    <h2>ملخص الفريق</h2><ErrorText text={error} retry={retry}/>
     {!data && !error && <p role="status">جارٍ تحميل الملخص…</p>}
     {data && <div className="metrics team-metrics">{[['players','إجمالي اللاعبين'],['active','الحسابات النشطة'],['disabled','الحسابات المعطّلة'],['requests_today','طلبات المساعد اليوم']].map(([key,title]) =>
       <section key={key}><h3>{title}</h3><strong>{number(data[key])}</strong></section>)}</div>}
@@ -23,28 +23,32 @@ function EditPlayer({player, limits, close, saved}) {
     saved()
   }
   return <Modal title={player.name} close={close}><form className="stack" onSubmit={e => {e.preventDefault();action.run(save)}}>
-    {!limits && <Field label="اسم اللاعب" value={name} onChange={setName} required maxLength={120}/>}
-    {limits ? <Field label="الحد اليومي للمساعد" value={value} onChange={setValue} type="number" step="1" min="0" required/> :
+    {!limits && <Field error={action.fields.name} label="اسم اللاعب" value={name} onChange={setName} required maxLength={120}/>}
+    {limits ? <Field error={action.fields.ai_daily_limit} label="الحد اليومي للمساعد" value={value} onChange={setValue} type="number" step="1" min="0" required/> :
       <GlassSelect label="حالة الحساب" options={states} value={value} onValueChange={setValue}/>}
     <ErrorText text={action.error}/><div className="actions"><Button primary type="submit" disabled={action.busy}>حفظ التعديل</Button><Button onClick={close}>إلغاء</Button></div>
   </form></Modal>
 }
 
-export function Players({limits}) {
+export function Players({limits,adding,setAdding}) {
   const [search,setSearch] = useState('')
   const [status,setStatus] = useState('all')
   const [page,setPage] = useState(1)
   const [revision,setRevision] = useState(0)
-  const [adding,setAdding] = useState(false)
+  const [term,setTerm] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => {setTerm(search);setPage(1)},300)
+    return () => clearTimeout(timer)
+  },[search])
   const [player,setPlayer] = useState(null)
-  const query = new URLSearchParams({search,page})
+  const query = new URLSearchParams({search:term,page})
   if (status !== 'all') query.set('status',status)
-  const {data,error} = useLoad('accounts?'+query,revision)
+  const {data,error,retry} = useLoad('accounts?'+query,revision)
   return <><header className="section-head"><h1>{limits ? 'حصص المساعد' : 'قائمة اللاعبين'}</h1>{!limits && <Button primary onClick={() => setAdding(true)}>إضافة لاعب</Button>}</header>
     <section className="panel stack"><div className="player-filters">
-      <Field label="بحث بالاسم أو البريد" value={search} onChange={v => {setSearch(v);setPage(1)}}/>
+      <Field label="بحث بالاسم أو البريد" value={search} onChange={v => {setSearch(v)}}/>
       <GlassSelect label="عرض الحسابات" options={[{value:'all',label:'جميع الحالات'},...states]} value={status} onValueChange={v => {setStatus(v);setPage(1)}}/>
-    </div><ErrorText text={error}/>{!data && !error && <p role="status">جارٍ تحميل اللاعبين…</p>}
+    </div><ErrorText text={error} retry={retry}/>{!data && !error && <p role="status">جارٍ تحميل اللاعبين…</p>}
     {data && <><p className="result-count">عدد اللاعبين · {number(data.total)}</p>{data.data.length === 0 && <p>لا يوجد لاعبون مطابقون.</p>}
       {data.data.map(item => <article className="record player-row" key={item.id}><div><h3>{item.name}</h3><p dir="ltr">{item.email}</p></div>
         {limits ? <div><small>استخدام اليوم / الحد</small><p>{number(item.used_today ?? 0)} / {number(item.ai_daily_limit)}</p></div> :
@@ -63,7 +67,7 @@ function AddPlayer({close,saved}) {
   }
   return <Modal title="إضافة لاعب" close={close}><form className="stack" onSubmit={e => {e.preventDefault();action.run(save)}}>
     {[[ 'name','اسم اللاعب','text'],['email','البريد الإلكتروني','email'],['password','كلمة المرور الأولية','password']].map(([key,label,type]) =>
-      <Field key={key} label={label} type={type} required value={form[key]} autoComplete={key === 'password' ? 'new-password' : 'off'} onChange={v => setForm({...form,[key]:v})}/>)}
+      <Field key={key} error={action.fields[key]} label={label} type={type} required value={form[key]} autoComplete={key === 'password' ? 'new-password' : 'off'} onChange={v => setForm({...form,[key]:v})}/>)}
     <ErrorText text={action.error}/><div className="actions"><Button primary type="submit" disabled={action.busy}>إنشاء حساب اللاعب</Button><Button onClick={close}>إلغاء</Button></div>
   </form></Modal>
 }
@@ -80,16 +84,16 @@ function SettingsForm({initial}) {
     setSaved(true)
   }
   return <form className="panel stack" onSubmit={e => {e.preventDefault();action.run(save)}}>
-    <Field label="اسم الموقع" required maxLength={80} value={form.site_name} onChange={v => update('site_name',v)}/>
-    <GlassSelect label="تسجيل اللاعبين من الموقع" value={form.registration_open ? 'open' : 'closed'} options={[{value:'open',label:'مفتوح'},{value:'closed',label:'مغلق'}]} onValueChange={v => update('registration_open',v === 'open')}/>
-    <GlassSelect label="خدمة المساعد الذكي" value={form.assistant_enabled ? 'on' : 'off'} options={[{value:'on',label:'مفعّلة'},{value:'off',label:'متوقفة'}]} onValueChange={v => update('assistant_enabled',v === 'on')}/>
-    <Field label="حد المساعد اليومي للاعبين الجدد" required type="number" step="1" min="0" value={form.default_daily_limit} onChange={v => update('default_daily_limit',v)}/>
+    <h2>هوية الموقع</h2><Field error={action.fields.site_name} label="اسم الموقع" required maxLength={80} value={form.site_name} onChange={v => update('site_name',v)}/>
+    <h2>التسجيل</h2><GlassSelect label="تسجيل اللاعبين من الموقع" value={form.registration_open ? 'open' : 'closed'} options={[{value:'open',label:'مفتوح'},{value:'closed',label:'مغلق'}]} onValueChange={v => update('registration_open',v === 'open')}/>
+    <h2>المساعد الذكي</h2><GlassSelect label="خدمة المساعد الذكي" value={form.assistant_enabled ? 'on' : 'off'} options={[{value:'on',label:'مفعّلة'},{value:'off',label:'متوقفة'}]} onValueChange={v => update('assistant_enabled',v === 'on')}/>
+    <Field error={action.fields.default_daily_limit} label="حد المساعد اليومي للاعبين الجدد" required type="number" step="1" min="0" value={form.default_daily_limit} onChange={v => update('default_daily_limit',v)}/>
     <ErrorText text={action.error}/>{saved && <p role="status">تم حفظ إعدادات الموقع.</p>}
     <Button primary type="submit" disabled={action.busy}>حفظ الإعدادات</Button>
   </form>
 }
 
 export function Settings() {
-  const {data,error} = useLoad('coach/settings')
-  return <><h1>إعدادات الموقع</h1><ErrorText text={error}/>{data ? <SettingsForm initial={data}/> : !error && <p role="status">جارٍ تحميل الإعدادات…</p>}</>
+  const {data,error,retry} = useLoad('coach/settings')
+  return <><h1>إعدادات الموقع</h1><ErrorText text={error} retry={retry}/>{data ? <SettingsForm initial={data}/> : !error && <p role="status">جارٍ تحميل الإعدادات…</p>}</>
 }

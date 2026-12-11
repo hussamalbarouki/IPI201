@@ -21,7 +21,7 @@ export function Auth() {
     else location.assign('/')
   }
   function field(key,label,type,autoComplete) {
-    return <Field label={label} type={type} autoComplete={autoComplete} required value={form[key]} onChange={v => setForm(f => ({...f, [key]:v}))}/>
+    return <Field error={action.fields[key]} label={label} type={type} autoComplete={autoComplete} required value={form[key]} onChange={v => setForm(f => ({...f, [key]:v}))}/>
   }
   return <div className="auth-page"><section className="auth-panel"><Brand/><div className="auth-form">
     {window.gymSite.registration_open && (mode === 'login' || mode === 'register') && <div className="auth-tabs"><GlassTabs aria-label="الحساب" options={[{value:'login',label:'تسجيل الدخول'},{value:'register',label:'تسجيل لاعب جديد'}]} value={mode} onValueChange={change}/></div>}

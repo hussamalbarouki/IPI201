@@ -123,6 +123,36 @@ class GymTest extends TestCase
         $this->getJson('/api/summary'.self::PERIOD)->assertJsonPath('meals', 1);
     }
 
+    public function test_preview_and_provider_share_only_the_confirmed_sections(): void
+    {
+        $this->actingAs($this->user());
+        Http::fake(['api.deepseek.com/*' => Http::response(['choices' => [['message' => ['content' => 'رد']]]])]);
+        config(['services.deepseek.key' => 'test']);
+        foreach (['meal' => 'أيام النشاط', 'activity' => 'عدد الوجبات'] as $scope => $excluded) {
+            $data = self::QUESTION + ['scope' => $scope];
+            $preview = $this->postJson('/api/assistant/preview', $data)->assertOk();
+            $payload = $preview->json('payload');
+            $this->assertArrayNotHasKey($excluded, $payload);
+            $this->postJson('/api/assistant/answer', $data + ['ticket' => $preview->json('ticket'), 'consent' => true])->assertOk();
+            Http::assertSent(fn ($request) => json_decode($request['messages'][1]['content'], true) === $payload);
+        }
+        $preview = $this->postJson('/api/assistant/preview', self::QUESTION + ['scope' => 'meal'])->assertOk();
+        $this->postJson('/api/assistant/answer', self::QUESTION + ['scope' => 'both', 'ticket' => $preview->json('ticket'), 'consent' => true])->assertConflict();
+        Http::assertSentCount(2);
+    }
+
+    public function test_view_saved_record_can_open_its_correct_page(): void
+    {
+        $this->actingAs($this->user());
+        $created = $this->postJson('/api/logs/activity', self::ACTIVITY)->assertNoContent();
+        $id = $created->headers->get('X-Record-Id');
+        for ($i = 0; $i < 20; $i++) {
+            $this->postJson('/api/logs/activity', self::ACTIVITY)->assertNoContent();
+        }
+        $this->getJson('/api/logs/activity'.self::PERIOD.'&focus='.$id)
+            ->assertJsonPath('current_page', 2)->assertJsonPath('data.0.id', (int) $id);
+    }
+
     private function ticket(): array
     {
         $preview = $this->postJson('/api/assistant/preview', self::QUESTION)->assertOk();

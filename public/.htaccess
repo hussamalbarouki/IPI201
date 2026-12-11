@@ -4,6 +4,10 @@
     </IfModule>
 
     RewriteEngine On
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP_HOST} ^(www\.)?hussamgym-svu\.site(:80)?$ [NC]
+    RewriteRule ^ https://hussamgym-svu.site%{REQUEST_URI} [R=308,L,NE]
+
     RewriteRule ^index\.html$ / [R=302,L,NC]
 
     RewriteCond %{HTTP:Authorization} .

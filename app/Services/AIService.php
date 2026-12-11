@@ -23,7 +23,16 @@ class AIService
     {
         $period = ['from' => $data['from'], 'to' => $data['to']];
         $stats = app(StatisticsService::class)->summary($user->id, $period);
-        return ['السؤال' => $data['question'], 'الهدف' => $user->goal, 'بداية الفترة' => $period['from'], 'نهاية الفترة' => $period['to'], 'أيام النشاط' => $stats['activity_days'], 'عدد الوجبات' => $stats['meals'], 'السعرات المدخلة' => $stats['calories']];
+        $payload = ['السؤال' => $data['question'], 'الهدف' => $user->goal, 'بداية الفترة' => $period['from'], 'نهاية الفترة' => $period['to']];
+        $scope = $data['scope'] ?? 'both';
+        if ($scope !== 'meal') {
+            $payload['أيام النشاط'] = $stats['activity_days'];
+        }
+        if ($scope !== 'activity') {
+            $payload['عدد الوجبات'] = $stats['meals'];
+            $payload['السعرات المدخلة'] = $stats['calories'];
+        }
+        return $payload;
     }
 
     private function digest(array $payload): string

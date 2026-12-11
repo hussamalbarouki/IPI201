@@ -33,3 +33,14 @@
 .record-date summary { font-size: .92rem; }
 .record-date bdi { margin-inline-start: 10px; font-variant-numeric: tabular-nums; }
 .record-date .field { margin-top: 12px; }
+.auth-form [data-glass-host] { overflow: clip; }
+.field textarea { resize:vertical; border:1px solid #c9c4bd; border-radius:18px; padding:12px 16px; background:#fff; font:inherit; }
+.field [aria-invalid=true] { outline:2px solid #a93c24; }
+.save-notice { display:flex; flex-wrap:wrap; align-items:center; gap:12px; background:#fff1df; border-inline-start:4px solid #ed6617; border-radius:14px; padding:12px 16px; margin-block:12px; }
+.player-goal { margin-block:6px 12px; }
+.record-day { margin-block:16px 4px; font-size:1rem; color:#695644; }
+.record[data-selected=true] { background:#fff3e8; }
+.field textarea:focus-visible, .club button:focus-visible { outline:2px solid #ac4c12; outline-offset:2px; }
+@media(max-width:780px) { .club-page .hero {min-height:120px;padding:15px 20px;} .hero h1{margin-bottom:4px;} }
+
+.record-note { white-space: pre-wrap; overflow-wrap: anywhere; }
