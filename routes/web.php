@@ -7,7 +7,7 @@ use App\Services\AIService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-foreach (['/', '/reset'] as $page) {
+foreach (['/', '/register', '/reset'] as $page) {
     Route::get($page, fn () => response()->view('gym')->header('Cache-Control', 'private, no-store'));
 }
 Route::pattern('kind', 'activity|meal');
@@ -34,6 +34,7 @@ Route::prefix('api')->group(function () {
         Route::post('assistant/answer', fn (Request $r, AIService $ai) => $ai->answer($r->user(), $r->validate(LogController::PERIOD + ['question' => 'required|string|max:2000', 'ticket' => 'required|string|size:48', 'consent' => 'accepted'])));
     });
     Route::middleware(ActiveRole::class.':admin')->group(function () {
+        Route::get('coach/overview', [AccountController::class, 'overview']);
         Route::get('accounts', [AccountController::class, 'accounts']);
         Route::put('accounts/{id}', [AccountController::class, 'manage']);
     });

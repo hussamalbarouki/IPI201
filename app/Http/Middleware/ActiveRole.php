@@ -11,7 +11,7 @@ class ActiveRole
     public function handle(Request $request, Closure $next, ?string $role = null)
     {
         $user = $request->user();
-        if (!$user || $user->status !== 'active') {
+        if (!$user || $user->status !== 'active' || ($user->role === 'admin' && !$user->isCoach())) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

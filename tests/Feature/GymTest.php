@@ -24,6 +24,24 @@ class GymTest extends TestCase
         return User::create(['name' => 'متدرب', 'email' => $email, 'password' => 'test-password'])->refresh();
     }
 
+    public function test_only_designated_coach_can_manage_the_single_roster(): void
+    {
+        $this->postJson('/api/register', ['email' => strtoupper(User::COACH_EMAIL), 'name' => 'مدرب', 'password' => 'test-password'])->assertUnprocessable();
+        $player = $this->user();
+        $this->actingAs($player)->getJson('/api/coach/overview')->assertForbidden();
+        $other = $this->user('other@example.test');
+        $other->forceFill(['role' => 'admin'])->save();
+        $this->actingAs($other)->getJson('/api/accounts')->assertUnauthorized();
+        $coach = $this->user(User::COACH_EMAIL);
+        $coach->forceFill(['role' => 'admin'])->save();
+        $this->actingAs($coach)->getJson('/api/coach/overview')->assertJsonPath('players', 1)->assertJsonPath('active', 1);
+        $this->putJson('/api/accounts/'.$player->id, ['ai_daily_limit' => 3])->assertNoContent();
+        $this->putJson('/api/accounts/'.$player->id, ['status' => 'disabled'])->assertNoContent();
+        $this->getJson('/api/accounts?status=disabled')->assertJsonPath('data.0.ai_daily_limit', 3);
+        $this->getJson('/api/accounts?status=active')->assertJsonPath('total', 0);
+        $this->getJson('/api/coach/overview')->assertJsonPath('disabled', 1);
+    }
+
     public function test_account_lifecycle_and_role_separation(): void
     {
         $credentials = ['email' => 'trainee@example.test', 'password' => 'test-password'];
@@ -127,7 +145,7 @@ class GymTest extends TestCase
         $this->actingAs($first);
         $this->postJson('/api/assistant/answer', $this->ticket())->assertStatus(503);
         $this->getJson('/api/assistant')->assertJsonPath('remaining', 5);
-        $admin = $this->user('admin@example.test');
+        $admin = $this->user(User::COACH_EMAIL);
         $admin->forceFill(['role' => 'admin'])->save();
         $this->actingAs($admin);
         $this->getJson('/api/logs/activity'.self::PERIOD)->assertForbidden();

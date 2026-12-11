@@ -1,29 +1,49 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {Auth} from './Auth'
-import {Accounts,Profile} from './Accounts'
+import {Profile} from './Accounts'
+import {CoachOverview,Players} from './Coach'
 import {Dashboard} from './Dashboard'
 import {Assistant} from './Assistant'
 import {Records,RecordForm} from './Records'
-import {api,Brand,Button,ErrorText,initialPeriod,useAction} from './ui'
+import {api,Brand,ErrorText,initialPeriod,useAction} from './ui'
+import {GlassTabs} from './glass/glass-tabs'
+import {GlassDropdownMenu,GlassDropdownMenuTrigger,GlassDropdownMenuContent,GlassDropdownMenuItem,GlassDropdownMenuSeparator} from './glass/glass-dropdown-menu'
 import '../css/app.css'
 
-const tabs = {home:'لوحة المتدرب',activity:'سجل النشاط',meal:'سجل الوجبات',assistant:'المساعد الذكي',profile:'الملف الشخصي'}
-function App() {
-  const [user,setUser] = useState(window.gymUser)
-  const [tab,setTab] = useState('home')
-  const [period,setPeriod] = useState(initialPeriod)
-  const [editor,setEditor] = useState(null)
-  const [revision,setRevision] = useState(0)
+const playerTabs = {home:'الرئيسية',activity:'النشاط',meal:'الوجبات',assistant:'المساعد',profile:'ملفي'}
+const coachTabs = {home:'نظرة عامة',players:'اللاعبون',limits:'حصص المساعد'}
+
+function Workspace({initialUser}) {
+  const [user,setUser] = useState(initialUser)
+  const coach=user.role === 'admin'
+  const pages=coach ? coachTabs : playerTabs
+  const getTab=() => Object.hasOwn(pages,location.hash.slice(1)) ? location.hash.slice(1) : 'home'
+  const [tab,setTab]=useState(getTab)
+  const [period,setPeriod]=useState(initialPeriod)
+  const [editor,setEditor]=useState(null)
+  const [revision,setRevision]=useState(0)
   const logout=useAction()
-  if (!user || location.pathname === '/reset') return <Auth/>
-  const admin=user.role === 'admin'
+  useEffect(() => {
+    function restore() {setEditor(null);setTab(getTab())}
+    window.addEventListener('hashchange',restore)
+    return () => window.removeEventListener('hashchange',restore)
+  },[pages])
+  function navigate(key) {location.hash=key;setTab(key)}
   const edit=(kind,row=null) => setEditor({kind,row})
   const refresh=() => setRevision(r => r+1)
   const shared={period,setPeriod,revision,edit,refresh}
-  return <div className="workspace"><aside className="sidebar"><Brand/><nav aria-label="القائمة الرئيسية">{Object.entries(admin ? {accounts:'إدارة الحسابات'} : tabs).map(([key,title]) => <Button key={key} primary={tab === key || admin} onClick={() => setTab(key)}>{title}</Button>)}</nav><div className="identity"><strong>{user.name}</strong><Button size="sm" onClick={() => logout.run(async () => {await api('logout','POST');location.assign('/')})}>تسجيل الخروج</Button><ErrorText text={logout.error}/></div></aside><section className="content">
-    {admin ? <Accounts/> : tab === 'home' ? <Dashboard {...shared}/> : tab === 'assistant' ? <Assistant {...shared}/> : tab === 'profile' ? <Profile user={user} setUser={setUser}/> : <Records key={tab} kind={tab} {...shared}/>}
-    {editor && <RecordForm {...editor} close={() => setEditor(null)} saved={() => {setEditor(null);refresh()}}/>}
-  </section></div>
+  const options=Object.entries(pages).map(([value,label]) => ({value,label}))
+  return <div className="club"><header className="club-header"><div className="club-bar"><Brand/>
+    <div className="club-account"><div><strong>{user.name}</strong><small>{coach ? 'المدرب · مدير الموقع' : 'لاعب لدى حسام الباروكي'}</small></div>
+    <GlassDropdownMenu><GlassDropdownMenuTrigger>القائمة</GlassDropdownMenuTrigger><GlassDropdownMenuContent>
+      {options.map(o => <GlassDropdownMenuItem key={o.value} onSelect={() => navigate(o.value)}>{o.label}</GlassDropdownMenuItem>)}
+      <GlassDropdownMenuSeparator/><GlassDropdownMenuItem onSelect={() => logout.run(async () => {await api('logout','POST');location.assign('/')})}>تسجيل الخروج</GlassDropdownMenuItem>
+    </GlassDropdownMenuContent></GlassDropdownMenu></div></div></header>
+    <div className="club-body"><nav className="club-tabs" aria-label="أقسام اللوحة"><GlassTabs aria-label="أقسام اللوحة" options={options} value={tab} onValueChange={navigate} size="lg"/></nav>
+    <ErrorText text={logout.error}/><section key={tab} className="club-page">
+    {coach ? (tab === 'home' ? <CoachOverview navigate={navigate}/> : <Players limits={tab === 'limits'}/>) :
+      tab === 'home' ? <Dashboard {...shared}/> : tab === 'assistant' ? <Assistant {...shared}/> : tab === 'profile' ? <Profile user={user} setUser={setUser}/> : <Records kind={tab} {...shared}/>}
+    </section>{editor && <RecordForm {...editor} close={() => setEditor(null)} saved={() => {setEditor(null);refresh()}}/>}</div></div>
 }
-createRoot(document.getElementById('root')).render(<App/>)
+createRoot(document.getElementById('root')).render(window.gymUser && location.pathname !== '/reset' ? <Workspace initialUser={window.gymUser}/> : <Auth/>)

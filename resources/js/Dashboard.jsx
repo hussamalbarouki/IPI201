@@ -2,7 +2,7 @@ import React from 'react'
 import { Button, ErrorText, number, Period, useLoad } from './ui'
 export function Dashboard({period,setPeriod,edit,revision}) {
   const {data,error} = useLoad('summary?'+new URLSearchParams(period),revision)
-  return <><header className="hero"><div><h1>لوحة المتدرب</h1><div className="actions"><Button onClick={() => edit('activity')}>إضافة نشاط</Button><Button onClick={() => edit('meal')}>إضافة وجبة</Button></div></div></header>
+  return <><header className="hero"><div><h1>لوحة اللاعب</h1><div className="actions"><Button onClick={() => edit('activity')}>إضافة نشاط</Button><Button onClick={() => edit('meal')}>إضافة وجبة</Button></div></div></header>
     <div className="section-head"><h2>ملخص الفترة</h2><Period value={period} onChange={setPeriod}/></div>
     <ErrorText text={error}/>{!data && !error && <p role="status">جارٍ تحميل المؤشرات…</p>}
     {data && <><div className="metrics">{[['أيام النشاط',data.activity_days,'يوم'],['الوجبات المسجلة',data.meals,'وجبة'],['السعرات المدخلة',data.calories,'سعرة']].map(([label,value,unit]) => <section key={label}><h3>{label}</h3><div><strong>{value == null ? '—' : number(value)}</strong><small>{value == null ? 'غير متوفرة' : unit}</small></div></section>)}</div>

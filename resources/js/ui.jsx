@@ -81,4 +81,4 @@ export function Modal({ title, children, close }) {
 export function Pager({ data, setPage }) {
   return data.last_page > 1 && <div className="actions"><Button disabled={data.current_page === 1} onClick={() => setPage(data.current_page-1)}>السابق</Button><span>{number(data.current_page)} / {number(data.last_page)}</span><Button disabled={data.current_page === data.last_page} onClick={() => setPage(data.current_page+1)}>التالي</Button></div>
 }
-export function Brand() { return <div className="brand" dir="ltr"><i aria-hidden="true">Ⅲ</i> HUSSAM <b>GYM</b></div> }
+export function Brand() { return <img className="gym-logo" src="/media/hussam-gym-logo.jpg" alt="Hussam Gym" width="592" height="436"/> }
