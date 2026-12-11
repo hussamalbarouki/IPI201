@@ -1,0 +1,33 @@
+import React, { useState } from 'react'
+import { api, Brand, Button, ErrorText, Field, useAction } from './ui'
+const titles = { login:'تسجيل الدخول', register:'إنشاء حساب', forgot:'استعادة كلمة المرور', reset:'تعيين كلمة مرور جديدة' }
+export function Auth() {
+  const params = new URLSearchParams(location.search)
+  const [mode, setMode] = useState(location.pathname === '/reset' ? 'reset' : 'login')
+  const [form,setForm] = useState({ email:params.get('email') || '' })
+  const [notice,setNotice] = useState('')
+  const action = useAction()
+  function change(next) { setForm({}); setNotice(''); setMode(next) }
+  async function submit() {
+    await api(mode, 'POST', {...form, token: params.get('token')})
+    if (mode === 'forgot') setNotice('إذا كان البريد مسجلاً فسيصله رابط الاستعادة.')
+    else if (mode === 'reset') { history.replaceState(null, '', '/'); change('login'); setNotice('تم تحديث كلمة المرور.') }
+    else location.assign('/')
+  }
+  function field(key,label,type,autoComplete) {
+    return <Field label={label} type={type} autoComplete={autoComplete} required value={form[key]} onChange={v => setForm(f => ({...f, [key]:v}))}/>
+  }
+  return <div className="auth-page"><section className="auth-panel"><Brand/><div className="auth-form">
+    <h1>{titles[mode]}</h1>
+    <form onSubmit={e => {e.preventDefault(); action.run(submit)}}>
+      {mode === 'register' && field('name','الاسم','text','name')}
+      {field('email','البريد الإلكتروني','email','email')}
+      {mode !== 'forgot' && field('password',mode === 'reset' ? 'كلمة المرور الجديدة' : 'كلمة المرور','password',mode === 'login' ? 'current-password' : 'new-password')}
+      {mode === 'reset' && field('password_confirmation','تأكيد كلمة المرور','password','new-password')}
+      {mode === 'login' && <button className="text-button" type="button" onClick={() => change('forgot')}>نسيت كلمة المرور؟</button>}
+      <ErrorText text={action.error}/>{notice && <p role="status">{notice}</p>}
+      <Button primary size="lg" type="submit" disabled={action.busy}>{mode === 'forgot' ? 'إرسال رابط الاستعادة' : titles[mode]}</Button>
+    </form>
+    <div className="auth-switch"><Button onClick={() => change(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'إنشاء حساب متدرب' : 'العودة لتسجيل الدخول'}</Button></div>
+  </div></section><aside className="auth-photo"><div><h2>النشاط الرياضي<br/>والتغذية اليومية</h2><span dir="ltr">HUSSAM GYM</span></div></aside></div>
+}

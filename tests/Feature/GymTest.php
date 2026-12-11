@@ -1,0 +1,142 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Password;
+use Tests\TestCase;
+
+class GymTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const PERIOD = '?from=2026-10-01&to=2026-10-31';
+    private const ACTIVITY = ['activity_date' => '2026-10-01', 'name' => 'مشي', 'duration_minutes' => 20];
+    private const MEAL = ['meal_date' => '2026-10-31', 'name' => 'غداء', 'calories' => null];
+    private const QUESTION = ['from' => '2026-10-01', 'to' => '2026-10-31', 'question' => 'كيف كان انتظامي؟'];
+
+    private function user(string $email = 'trainee@example.test'): User
+    {
+        return User::create(['name' => 'متدرب', 'email' => $email, 'password' => 'test-password'])->refresh();
+    }
+
+    public function test_account_lifecycle_and_role_separation(): void
+    {
+        $credentials = ['email' => 'trainee@example.test', 'password' => 'test-password'];
+        $this->postJson('/api/register', $credentials + ['name' => 'متدرب', 'role' => 'admin'])->assertCreated()->assertJsonPath('role', 'trainee');
+        $this->postJson('/api/register', $credentials + ['name' => 'متدرب'])->assertJsonValidationErrors('email');
+        $this->putJson('/api/goal', ['goal' => 'آخر'])->assertJsonValidationErrors('goal');
+        $this->putJson('/api/goal', ['goal' => 'تحسين اللياقة'])->assertOk()->assertJsonPath('goal', 'تحسين اللياقة');
+        $this->getJson('/api/accounts')->assertForbidden();
+        $this->postJson('/api/logout')->assertNoContent();
+        $this->getJson('/api/me')->assertUnauthorized();
+        $this->postJson('/api/login', $credentials)->assertOk();
+        DB::table('users')->update(['status' => 'disabled']);
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/me')->assertUnauthorized();
+        $this->postJson('/api/login', $credentials)->assertUnprocessable();
+    }
+
+    public function test_password_reset_mail_and_single_use_expiry(): void
+    {
+        $user = $this->user();
+        $this->postJson('/api/forgot', ['email' => $user->email])->assertNoContent();
+        $messages = app('mailer')->getSymfonyTransport()->messages();
+        $body = $messages->first()->getOriginalMessage()->getTextBody();
+        parse_str(parse_url(trim(explode("\n", $body)[1]), PHP_URL_QUERY), $params);
+        $credentials = $params + ['password' => 'new-password', 'password_confirmation' => 'new-password'];
+        $this->assertNotSame($params['token'], DB::table('password_reset_tokens')->value('token'));
+        $this->postJson('/api/reset', $credentials)->assertNoContent();
+        $this->postJson('/api/reset', $credentials)->assertUnprocessable();
+        $credentials['token'] = Password::createToken($user);
+        $this->travel(61)->minutes();
+        $this->postJson('/api/reset', $credentials)->assertUnprocessable();
+    }
+
+    public function test_records_periods_ownership_and_statistics(): void
+    {
+        $first = $this->user();
+        $this->actingAs($first);
+        foreach (['activity' => self::ACTIVITY, 'meal' => self::MEAL] as $kind => $data) {
+            $this->postJson('/api/logs/'.$kind, $data)->assertNoContent();
+            $this->putJson('/api/logs/'.$kind.'/1', array_merge($data, ['note' => 'ملاحظة']))->assertNoContent();
+            $this->getJson('/api/logs/'.$kind.self::PERIOD)->assertJsonPath('data.0.note', 'ملاحظة');
+        }
+        $this->postJson('/api/logs/activity', self::ACTIVITY)->assertNoContent();
+        $this->getJson('/api/summary'.self::PERIOD)->assertJsonPath('activity_days', 1)->assertJsonPath('meals', 1)->assertJsonPath('calories', null);
+        foreach ([-1, 'abc', 1.5] as $bad) {
+            $this->postJson('/api/logs/meal', array_merge(self::MEAL, ['calories' => $bad]))->assertJsonValidationErrors('calories');
+        }
+        $this->postJson('/api/logs/activity', array_merge(self::ACTIVITY, ['duration_minutes' => 0]))->assertJsonValidationErrors('duration_minutes');
+        $this->postJson('/api/logs/meal', array_merge(self::MEAL, ['calories' => 0]))->assertNoContent();
+        $this->getJson('/api/summary'.self::PERIOD)->assertJsonPath('calories', 0)->assertJsonPath('meals', 2);
+        $this->getJson('/api/summary?from=2026-11-02&to=2026-11-01')->assertJsonValidationErrors('to');
+        $this->actingAs($this->user('other@example.test'));
+        foreach (['meal' => self::MEAL, 'activity' => self::ACTIVITY] as $kind => $data) {
+            $this->getJson('/api/logs/'.$kind.self::PERIOD)->assertJsonPath('total', 0);
+            $this->putJson('/api/logs/'.$kind.'/1', $data)->assertNotFound();
+            $this->deleteJson('/api/logs/'.$kind.'/1')->assertNotFound();
+        }
+        $this->actingAs($first);
+        $this->deleteJson('/api/logs/meal/1')->assertNoContent();
+        $this->getJson('/api/summary'.self::PERIOD)->assertJsonPath('meals', 1);
+    }
+
+    private function ticket(): array
+    {
+        $preview = $this->postJson('/api/assistant/preview', self::QUESTION)->assertOk();
+        return self::QUESTION + ['ticket' => $preview->json('ticket'), 'consent' => true];
+    }
+
+    public function test_assistant_consent_quota_replay_and_midnight(): void
+    {
+        Date::setTestNow('2026-10-01 20:59:00 UTC');
+        config(['services.deepseek.key' => 'test']);
+        Http::preventStrayRequests();
+        Http::fake(['api.deepseek.com/*' => Http::response(['choices' => [['message' => ['content' => 'إجابة']]]])]);
+        $this->actingAs($this->user());
+        $request = $this->ticket();
+        $this->postJson('/api/assistant/answer', array_merge($request, ['consent' => false]))->assertUnprocessable();
+        $this->postJson('/api/logs/meal', self::MEAL)->assertNoContent();
+        $this->postJson('/api/assistant/answer', $request)->assertConflict();
+        Http::assertNothingSent();
+        for ($i = 1; $i <= 5; $i++) {
+            $request = $this->ticket();
+            $this->postJson('/api/assistant/answer', $request)->assertOk()->assertJsonPath('remaining', 5 - $i);
+            if ($i === 1) {
+                $this->postJson('/api/assistant/answer', $request)->assertConflict();
+            }
+        }
+        $this->postJson('/api/assistant/answer', $this->ticket())->assertStatus(429);
+        Http::assertSentCount(5);
+        $this->travel(1)->minute();
+        $this->getJson('/api/assistant')->assertJsonPath('remaining', 5);
+        $this->postJson('/api/assistant/answer', $this->ticket())->assertOk();
+        $this->assertDatabaseCount('ai_daily_usage', 2);
+    }
+
+    public function test_admin_limits_and_provider_failure(): void
+    {
+        config(['services.deepseek.key' => 'test']);
+        Http::fake(['api.deepseek.com/*' => Http::response([], 503)]);
+        $first = $this->user();
+        $this->actingAs($first);
+        $this->postJson('/api/assistant/answer', $this->ticket())->assertStatus(503);
+        $this->getJson('/api/assistant')->assertJsonPath('remaining', 5);
+        $admin = $this->user('admin@example.test');
+        $admin->forceFill(['role' => 'admin'])->save();
+        $this->actingAs($admin);
+        $this->getJson('/api/logs/activity'.self::PERIOD)->assertForbidden();
+        $this->getJson('/api/accounts?search=trainee')->assertJsonCount(1, 'data')->assertJsonMissingPath('data.0.goal');
+        $this->putJson('/api/accounts/'.$first->id, ['status' => 'active', 'ai_daily_limit' => -1])->assertUnprocessable();
+        $this->putJson('/api/accounts/'.$first->id, ['status' => 'active', 'ai_daily_limit' => 0])->assertNoContent();
+        $this->actingAs($first->fresh());
+        $this->postJson('/api/assistant/answer', $this->ticket())->assertStatus(429);
+        $this->getJson('/api/summary'.self::PERIOD)->assertOk();
+        Http::assertSentCount(1);
+    }
+}
