@@ -1179,9 +1179,14 @@ void main() {
 `;
 function createEngine(): GlassEngine | null {
     const glCanvas = document.createElement('canvas');
-    const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
+    const gl = glCanvas.getContext('webgl2', { failIfMajorPerformanceCaveat: true, alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl)
         return null;
+    const rendererInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    if (rendererInfo && /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL))) {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return null;
+    }
     const compile = (type: number, src: string) => {
         const s = gl.createShader(type);
         if (!s)
