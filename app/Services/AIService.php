@@ -12,15 +12,60 @@ use Illuminate\Support\Str;
 
 class AIService
 {
+    public const MODES = ['chat', 'weekly', 'activity', 'meal'];
+    public const RULES = [
+        'from' => 'required_without:mode|nullable|date_format:Y-m-d',
+        'to' => 'required_with:from|nullable|date_format:Y-m-d|after_or_equal:from',
+        'scope' => 'sometimes|required|in:both,activity,meal',
+        'question' => 'required|string|max:2000',
+        'mode' => 'sometimes|required|in:chat,weekly,activity,meal',
+        'fields' => 'sometimes|array|max:5',
+        'fields.*' => 'distinct|in:goal,days,minutes,meals,calories',
+        'previous' => 'sometimes|array:question,answer',
+        'previous.question' => 'required_with:previous|string|max:2000',
+        'previous.answer' => 'required_with:previous|string|max:24000',
+    ];
+
     public function balance(User $user): array
     {
         $now = now('Asia/Damascus');
         $used = DB::table('ai_daily_usage')->where('user_id', $user->id)->where('usage_date', $now->toDateString())->value('used_count') ?? 0;
-        return ['enabled' => SiteSettings::current()->assistant_enabled, 'remaining' => max(0, $user->ai_daily_limit - $used), 'renews_at' => $now->addDay()->startOfDay()->toIso8601String()];
+        $settings = SiteSettings::current();
+        return ['enabled' => $settings->assistant_enabled, 'modes' => $settings->assistant_modes ?? self::MODES, 'remaining' => max(0, $user->ai_daily_limit - $used), 'renews_at' => $now->addDay()->startOfDay()->toIso8601String()];
     }
 
     private function payload(User $user, array $data): array
     {
+        $mode = $data['mode'] ?? 'chat';
+        abort_unless(in_array($mode, SiteSettings::current()->assistant_modes ?? self::MODES, true), 403, 'هذه الأداة متوقفة.');
+        if (isset($data['mode'])) {
+            $fields = $data['fields'] ?? [];
+            $titles = ['chat' => 'محادثة', 'weekly' => 'مراجعة أسبوعية', 'activity' => 'تحليل النشاط', 'meal' => 'مراجعة الوجبات'];
+            $payload = ['الأداة' => $titles[$mode], 'السؤال' => $data['question']];
+            if (in_array('goal', $fields, true)) {
+                $payload['الهدف'] = $user->goal;
+            }
+            if (array_diff($fields, ['goal'])) {
+                abort_unless(isset($data['from'], $data['to']), 422, 'اختر فترة للملخص.');
+                $payload += ['بداية الفترة' => $data['from'], 'نهاية الفترة' => $data['to']];
+                $service = app(StatisticsService::class);
+                $activity = $service->records($user->id, 'activity', $data);
+                $meals = $service->records($user->id, 'meal', $data);
+                foreach ($fields as $field) {
+                    match ($field) {
+                        'days' => $payload['أيام النشاط'] = (clone $activity)->distinct()->count('activity_date'),
+                        'minutes' => $payload['مدة النشاط بالدقائق'] = (int) $activity->sum('duration_minutes'),
+                        'meals' => $payload['عدد الوجبات'] = $meals->count(),
+                        'calories' => $payload['السعرات المدخلة'] = (clone $meals)->selectRaw('SUM(calories) AS total')->first()->total,
+                        default => null,
+                    };
+                }
+            }
+            if (isset($data['previous'])) {
+                $payload['التبادل السابق'] = $data['previous']['question']."\n".$data['previous']['answer'];
+            }
+            return $payload;
+        }
         $period = ['from' => $data['from'], 'to' => $data['to']];
         $stats = app(StatisticsService::class)->summary($user->id, $period);
         $payload = ['السؤال' => $data['question'], 'الهدف' => $user->goal, 'بداية الفترة' => $period['from'], 'نهاية الفترة' => $period['to']];

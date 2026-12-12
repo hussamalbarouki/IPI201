@@ -24,6 +24,54 @@ class GymTest extends TestCase
         return User::create(['name' => 'متدرب', 'email' => $email, 'password' => 'test-password'])->refresh();
     }
 
+    public function test_diary_access_requires_current_grant_and_matches_dates_and_owner(): void
+    {
+        $player = $this->user();
+        $coach = $this->user(User::COACH_EMAIL);
+        $coach->forceFill(['role'=>'admin'])->save();
+        $path = '/api/coach/grants/'.$player->id;
+        $this->actingAs($coach)->getJson($path.'/activity')->assertForbidden();
+        $this->actingAs($player)->putJson('/api/diary-grant',self::QUESTION + ['scope'=>'activity'])->assertUnprocessable();
+        $this->postJson('/api/logs/activity',self::ACTIVITY + ['note'=>'visible'])->assertNoContent();
+        $this->postJson('/api/logs/activity',array_merge(self::ACTIVITY,['activity_date'=>'2025-01-01']))->assertNoContent();
+        $this->putJson('/api/diary-grant',self::QUESTION + ['scope'=>'activity','consent'=>true])->assertOk();
+        $this->actingAs($coach)->getJson($path.'/activity')->assertOk()->assertJsonPath('total',1)->assertJsonPath('data.0.note','visible');
+        $this->getJson($path.'/meal')->assertForbidden();
+        $this->actingAs($player)->deleteJson('/api/diary-grant')->assertNoContent();
+        $this->actingAs($coach)->getJson($path.'/activity')->assertForbidden();
+    }
+
+    public function test_chat_field_selection_and_tool_switches(): void
+    {
+        $this->actingAs($this->user());
+        $general = ['mode'=>'chat','question'=>'سؤال عام','fields'=>[]];
+        $preview = $this->postJson('/api/assistant/preview',$general)->assertOk();
+        $this->assertSame(['الأداة','السؤال'],array_keys($preview->json('payload')));
+        $activity = array_merge(self::QUESTION,['mode'=>'activity','fields'=>['minutes']]);
+        $this->postJson('/api/logs/activity',self::ACTIVITY)->assertNoContent();
+        $preview = $this->postJson('/api/assistant/preview',$activity)->assertOk();
+        $this->assertSame(['الأداة','السؤال','بداية الفترة','نهاية الفترة','مدة النشاط بالدقائق'],array_keys($preview->json('payload')));
+        $this->assertSame(20,$preview->json('payload.مدة النشاط بالدقائق'));
+        $this->postJson('/api/assistant/answer',array_merge($activity,['fields'=>['days'],'consent'=>true,'ticket'=>$preview->json('ticket')]))->assertConflict();
+        \App\Models\SiteSettings::current()->update(['assistant_modes'=>[]]);
+        $this->postJson('/api/assistant/preview',$general)->assertForbidden();
+    }
+
+    public function test_demo_reset_preserves_usage_and_other_players(): void
+    {
+        $demo = app(\App\Services\DemoPlayer::class);
+        $demo->create('test-password-123');
+        $user = User::where('is_demo',true)->firstOrFail();
+        $this->assertSame(56,DB::table('meal_logs')->where('user_id',$user->id)->count());
+        DB::table('ai_daily_usage')->insert(['user_id'=>$user->id,'usage_date'=>now()->toDateString(),'used_count'=>2]);
+        $other = $this->user();
+        $this->actingAs($other)->postJson('/api/logs/meal',self::MEAL)->assertNoContent();
+        $this->postJson('/api/coach/demo/reset')->assertForbidden();
+        $demo->reset();
+        $this->assertSame(1,DB::table('meal_logs')->where('user_id',$other->id)->count());
+        $this->assertSame(2,DB::table('ai_daily_usage')->where('user_id',$user->id)->value('used_count'));
+    }
+
     public function test_only_designated_coach_can_manage_the_single_roster(): void
     {
         $this->postJson('/api/register', ['email' => strtoupper(User::COACH_EMAIL), 'name' => 'مدرب', 'password' => 'test-password'])->assertUnprocessable();

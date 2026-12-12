@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover">
 <link rel="icon" type="image/jpeg" href="/media/hussam-gym-logo.jpg">
 <meta name="theme-color" content="#172e24">
 <meta name="referrer" content="no-referrer">

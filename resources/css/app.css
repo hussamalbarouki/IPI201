@@ -44,3 +44,24 @@
 @media(max-width:780px) { .club-page .hero {min-height:120px;padding:15px 20px;} .hero h1{margin-bottom:4px;} }
 
 .record-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.tool-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:16px }
+.quota,.attachment-row small { color:#6b4932;font-size:.88rem }
+.quota { background:#ffeadb;border-radius:20px;padding:8px 14px }
+.chat-shell { margin-top:16px;display:flex;flex-direction:column;height:min(70dvh,720px);max-height:var(--chat-height,90dvh);min-width:0;background:#f4efe9;border:1px solid #dcd1c7;border-radius:24px;overflow:hidden }
+.chat-title,.composer { padding:12px 18px;background:#fffcf8 }
+.chat-title,.attachment-row,.mode-options { display:flex;align-items:center;gap:12px;flex-wrap:wrap }
+.chat-feed { flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;padding:16px }
+.chat-empty { margin:auto;text-align:center;max-width:30em;color:#5a483b }
+.bubble { max-width:min(90%,620px);border-radius:18px;padding:12px 16px;overflow-wrap:anywhere;white-space:pre-wrap }
+.bubble small { display:block;margin-bottom:5px;font-weight:bold }
+.outgoing { align-self:flex-start;background:#463326;color:white;border-end-start-radius:4px }
+.incoming { align-self:flex-end;background:white;border-end-end-radius:4px }
+.bubble p+p,.bubble h3 { margin-top:.5em }
+.composer { display:grid;gap:8px;max-height:62%;overflow:auto;padding-bottom:max(12px,env(safe-area-inset-bottom)) }
+.composer textarea { width:100%;border:1px solid #bdafa4;border-radius:14px;padding:9px 14px;resize:vertical;font:inherit;background:white }
+.attachments { max-width:min(90vw,340px);background:#fffaf6!important;color:#302821!important }
+.attachments label,.mode-options label { display:flex;align-items:center;gap:9px;min-height:44px }
+.attachments input,.mode-options input { accent-color:#9c4a1f }
+.status-badge { background:#694c3b;color:white }.status-badge.active { background:#346246 }
+@media(max-width:780px){.chat-shell{height:min(76dvh,780px)}.chat-shell:focus-within{height:var(--chat-height,76dvh)}.chat-title,.composer,.chat-feed{padding-inline:12px}.tool-grid{gap:0}}

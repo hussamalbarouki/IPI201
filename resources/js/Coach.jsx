@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { api, Button, ErrorText, Field, GlassSelect, Modal, Pager, number, useAction, useLoad } from './ui'
 
+import {modeNames} from './Assistant'
+import {Disclosure} from './Diary'
+import {GlassBadge} from './glass/glass-badge'
+
 const states = [{value:'active',label:'نشط'}, {value:'disabled',label:'معطّل'}]
 
 export function CoachOverview({navigate,add}) {
@@ -10,7 +14,7 @@ export function CoachOverview({navigate,add}) {
     {!data && !error && <p role="status">جارٍ تحميل الملخص…</p>}
     {data && <div className="metrics team-metrics">{[['players','إجمالي اللاعبين'],['active','الحسابات النشطة'],['disabled','الحسابات المعطّلة'],['requests_today','طلبات المساعد اليوم']].map(([key,title]) =>
       <section key={key}><h3>{title}</h3><strong>{number(data[key])}</strong></section>)}</div>}
-    <div className="coach-destinations"><section className="panel"><h2>إعدادات الموقع</h2><p>اسم الموقع والتسجيل والحصة الافتراضية</p><Button onClick={() => navigate('settings')}>ضبط الموقع</Button></section><section className="panel"><h2>فريق اللاعبين</h2><p>الحسابات المسجّلة وحالة العضوية</p><Button onClick={() => navigate('players')}>إدارة اللاعبين</Button></section>
+    <div className="coach-destinations"><section className="panel"><h2>تفويضات اليوميات</h2><p>السجلات التي أتاحها اللاعبون للمدرب</p><Button onClick={() => navigate('grants')}>عرض التفويضات</Button></section><section className="panel"><h2>إعدادات الموقع</h2><p>اسم الموقع والتسجيل والحصة الافتراضية</p><Button onClick={() => navigate('settings')}>ضبط الموقع</Button></section><section className="panel"><h2>فريق اللاعبين</h2><p>الحسابات المسجّلة وحالة العضوية</p><Button onClick={() => navigate('players')}>إدارة اللاعبين</Button></section>
     <section className="panel"><h2>المساعد الذكي</h2><p>الحصة اليومية والاستخدام بتوقيت دمشق</p><Button onClick={() => navigate('limits')}>إدارة الحصص</Button></section></div></>
 }
 
@@ -45,14 +49,14 @@ export function Players({limits,adding,setAdding}) {
   if (status !== 'all') query.set('status',status)
   const {data,error,retry} = useLoad('accounts?'+query,revision)
   return <><header className="section-head"><h1>{limits ? 'حصص المساعد' : 'قائمة اللاعبين'}</h1>{!limits && <Button primary onClick={() => setAdding(true)}>إضافة لاعب</Button>}</header>
-    <section className="panel stack"><div className="player-filters">
+    {limits && <ModeSettings/>}<section className="panel stack"><div className="player-filters">
       <Field label="بحث بالاسم أو البريد" value={search} onChange={v => {setSearch(v)}}/>
       <GlassSelect label="عرض الحسابات" options={[{value:'all',label:'جميع الحالات'},...states]} value={status} onValueChange={v => {setStatus(v);setPage(1)}}/>
     </div><ErrorText text={error} retry={retry}/>{!data && !error && <p role="status">جارٍ تحميل اللاعبين…</p>}
     {data && <><p className="result-count">عدد اللاعبين · {number(data.total)}</p>{data.data.length === 0 && <p>لا يوجد لاعبون مطابقون.</p>}
       {data.data.map(item => <article className="record player-row" key={item.id}><div><h3>{item.name}</h3><p dir="ltr">{item.email}</p></div>
         {limits ? <div><small>استخدام اليوم / الحد</small><p>{number(item.used_today ?? 0)} / {number(item.ai_daily_limit)}</p></div> :
-          <span className={'player-state '+item.status}>{item.status === 'active' ? 'نشط' : 'معطّل'}</span>}
+          <GlassBadge speed={0} className={'status-badge '+item.status}>{item.status === 'active' ? 'نشط' : 'معطّل'}</GlassBadge>}
         <Button onClick={() => setPlayer(item)}>{limits ? 'تعديل الحد' : 'تعديل اللاعب'}</Button></article>)}
       <Pager data={data} setPage={setPage}/></>}
     </section>{adding && <AddPlayer close={() => setAdding(false)} saved={() => {setAdding(false);setSearch('');setStatus('all');setPage(1);setRevision(r => r+1)}}/>}{player && <EditPlayer limits={limits} player={player} close={() => setPlayer(null)} saved={() => {setPlayer(null);setRevision(r => r+1)}}/>}</>
@@ -95,5 +99,21 @@ function SettingsForm({initial}) {
 
 export function Settings() {
   const {data,error,retry} = useLoad('coach/settings')
-  return <><h1>إعدادات الموقع</h1><ErrorText text={error} retry={retry}/>{data ? <SettingsForm initial={data}/> : !error && <p role="status">جارٍ تحميل الإعدادات…</p>}</>
+  return <><h1>إعدادات الموقع</h1><ErrorText text={error} retry={retry}/>{data ? <><SettingsForm initial={data}/><ResetDemo/></> : !error && <p role="status">جارٍ تحميل الإعدادات…</p>}</>
+}
+
+function ModeSettings() {
+  const {data,error,retry} = useLoad('coach/settings')
+  const action = useAction()
+  const [selection,setSelection] = useState(null)
+  const [saved,setSaved] = useState(false)
+  const modes = selection ?? data?.assistant_modes ?? Object.keys(modeNames)
+  return <section className="panel stack"><h2>الأدوات المتاحة للاعبين</h2><ErrorText text={error} retry={retry}/>{data && <><div className="mode-options">{Object.entries(modeNames).map(([key,title])=><label key={key}><input type="checkbox" checked={modes.includes(key)} onChange={e=>{setSaved(false);setSelection(e.target.checked ? [...modes,key] : modes.filter(k=>k!==key))}}/>{title}</label>)}</div><Button disabled={action.busy} onClick={()=>action.run(async()=>{await api('coach/modes','PUT',{assistant_modes:modes});setSaved(true)})}>حفظ الأدوات</Button>{saved && <p role="status">تم حفظ الأدوات.</p>}</>}<ErrorText text={action.error}/></section>
+}
+
+function ResetDemo() {
+  const action = useAction()
+  const [confirm,setConfirm] = useState(false)
+  const [saved,setSaved] = useState(false)
+  return <section className="panel"><Disclosure title="حساب العرض"><div className="stack"><p>تجديد يوميات لاعب العرض لآخر ٢٨ يوماً وسحب تفويضه الحالي.</p><Button onClick={()=>{setConfirm(true);setSaved(false)}}>استعادة بيانات العرض</Button>{saved && <p role="status">تم تجديد بيانات العرض.</p>}</div></Disclosure>{confirm && <Modal title="استعادة بيانات العرض؟" close={()=>setConfirm(false)}><p>ستُستبدل يوميات حساب العرض فقط. يستمر احتساب طلبات المساعد المستخدمة اليوم.</p><div className="actions"><Button disabled={action.busy} onClick={()=>action.run(async()=>{await api('coach/demo/reset','POST');setConfirm(false);setSaved(true)})}>تأكيد الاستعادة</Button><Button onClick={()=>setConfirm(false)}>إلغاء</Button></div><ErrorText text={action.error}/></Modal>}</section>
 }

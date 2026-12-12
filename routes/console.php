@@ -14,3 +14,9 @@ Artisan::command('gym:admin {email} {name}', function () {
     $user->role = 'admin';
     $user->save();
 });
+
+Artisan::command('gym:demo', function (\App\Services\DemoPlayer $demo) {
+    $password = trim((string) fgets(STDIN));
+    validator(['password' => $password], ['password' => 'required|string|min:12|max:72'])->validate();
+    $demo->create($password);
+});

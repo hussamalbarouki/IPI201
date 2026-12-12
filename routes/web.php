@@ -4,6 +4,8 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\LogController;
 use App\Http\Middleware\ActiveRole;
 use App\Services\AIService;
+use App\Http\Controllers\DiaryController;
+use App\Services\DemoPlayer;
 use App\Models\SiteSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -24,6 +26,9 @@ Route::prefix('api')->group(function () {
         Route::post('logout', [AccountController::class, 'logout']);
     });
     Route::middleware(ActiveRole::class.':trainee')->group(function () {
+        Route::get('diary-grant', [DiaryController::class, 'current']);
+        Route::put('diary-grant', [DiaryController::class, 'save']);
+        Route::delete('diary-grant', [DiaryController::class, 'revoke']);
         Route::put('goal', [AccountController::class, 'goal']);
         Route::get('summary', [LogController::class, 'summary']);
         Route::get('logs/{kind}', [LogController::class, 'index']);
@@ -31,11 +36,18 @@ Route::prefix('api')->group(function () {
         Route::put('logs/{kind}/{id}', [LogController::class, 'save']);
         Route::delete('logs/{kind}/{id}', [LogController::class, 'delete']);
         Route::get('assistant', fn (Request $r, AIService $ai) => $ai->balance($r->user()));
-        Route::post('assistant/preview', fn (Request $r, AIService $ai) => $ai->preview($r->user(), $r->validate(LogController::PERIOD + ['scope' => 'sometimes|required|in:both,activity,meal', 'question' => 'required|string|max:2000'])));
-        Route::post('assistant/answer', fn (Request $r, AIService $ai) => $ai->answer($r->user(), $r->validate(LogController::PERIOD + ['scope' => 'sometimes|required|in:both,activity,meal', 'question' => 'required|string|max:2000', 'ticket' => 'required|string|size:48', 'consent' => 'accepted'])));
+        Route::post('assistant/preview', fn (Request $r, AIService $ai) => $ai->preview($r->user(), $r->validate(AIService::RULES)));
+        Route::post('assistant/answer', fn (Request $r, AIService $ai) => $ai->answer($r->user(), $r->validate(AIService::RULES + [ 'ticket' => 'required|string|size:48', 'consent' => 'accepted'])));
     });
     Route::middleware(ActiveRole::class.':admin')->group(function () {
+        Route::get('coach/grants', [DiaryController::class, 'players']);
+        Route::get('coach/grants/{id}/{kind}', [DiaryController::class, 'records']);
+        Route::post('coach/demo/reset', fn (DemoPlayer $demo) => $demo->reset());
         Route::get('coach/overview', [AccountController::class, 'overview']);
+        Route::put('coach/modes', function (Request $request) {
+            SiteSettings::current()->update($request->validate(['assistant_modes' => 'present|array|max:4', 'assistant_modes.*' => 'in:chat,weekly,activity,meal|distinct']));
+            return response()->noContent();
+        });
         Route::get('coach/settings', fn () => SiteSettings::current());
         Route::put('coach/settings', [AccountController::class, 'saveSettings']);
         Route::post('accounts', [AccountController::class, 'addPlayer']);

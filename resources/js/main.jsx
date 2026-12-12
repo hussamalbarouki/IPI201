@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {Auth} from './Auth'
 import {Profile} from './Accounts'
 import {CoachOverview,Players,Settings} from './Coach'
+import {Grants,PlayerGrant} from './Diary'
 import {Dashboard} from './Dashboard'
 import {Assistant} from './Assistant'
 import {Records,RecordForm} from './Records'
@@ -12,7 +13,7 @@ import {GlassDropdownMenu,GlassDropdownMenuTrigger,GlassDropdownMenuContent,Glas
 import '../css/app.css'
 
 const playerTabs = {home:'الرئيسية',activity:'النشاط',meal:'الوجبات',assistant:'المساعد',profile:'ملفي'}
-const coachTabs = {home:'نظرة عامة',players:'اللاعبون',limits:'حصص المساعد',settings:'إعدادات الموقع'}
+const coachTabs = {home:'نظرة عامة',players:'اللاعبون',grants:'التفويضات',limits:'أدوات المساعد',settings:'إعدادات الموقع'}
 
 function Workspace({initialUser}) {
   const [user,setUser] = useState(initialUser)
@@ -51,8 +52,8 @@ function Workspace({initialUser}) {
     </GlassDropdownMenuContent></GlassDropdownMenu></div></div></header>
     <div className="club-body"><nav className="club-tabs" aria-label="أقسام اللوحة"><GlassTabs aria-label="أقسام اللوحة" options={options} value={tab} onValueChange={navigate} size="lg"/></nav>
     <ErrorText text={logout.error}/>{receipt && <aside className="save-notice"><span role="status">تم حفظ «{receipt.name}» · <bdi>{receipt.date}</bdi></span><Button size="sm" onClick={viewSaved}>عرض السجل</Button><Button size="sm" onClick={() => setReceipt(null)}>إغلاق</Button></aside>}<section key={tab} className="club-page">
-    {coach ? (tab === 'home' ? <CoachOverview navigate={navigate} add={() => {setAdding(true);navigate('players')}}/> : tab === 'settings' ? <Settings/> : <Players limits={tab === 'limits'} adding={adding} setAdding={setAdding}/>) :
-      tab === 'home' ? <Dashboard {...shared} user={user} navigate={navigate}/> : tab === 'assistant' ? <Assistant {...shared}/> : tab === 'profile' ? <Profile user={user} setUser={setUser}/> : <Records key={focus || tab} focus={focus} kind={tab} {...shared}/>}
+    {coach ? (tab === 'home' ? <CoachOverview navigate={navigate} add={() => {setAdding(true);navigate('players')}}/> : tab === 'grants' ? <Grants/> : tab === 'settings' ? <Settings/> : <Players limits={tab === 'limits'} adding={adding} setAdding={setAdding}/>) :
+      tab === 'home' ? <Dashboard {...shared} user={user} navigate={navigate} openRecord={row => {navigate(row.kind);setFocus(row.id)}}/> : tab === 'assistant' ? <Assistant {...shared}/> : tab === 'profile' ? <><Profile user={user} setUser={setUser}/><PlayerGrant/></> : <Records key={focus || tab} focus={focus} kind={tab} {...shared}/>}
     </section>{editor && <RecordForm {...editor} close={() => setEditor(null)} saved={info => {setEditor(null);setReceipt(info);refresh()}}/>}</div></div>
 }
 createRoot(document.getElementById('root')).render(window.gymUser && location.pathname !== '/reset' ? <Workspace initialUser={window.gymUser}/> : <Auth/>)
