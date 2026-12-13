@@ -184,7 +184,12 @@ function Workspace({ initialUser }) {
                 </section>
                 {!coach && (
                     <div hidden={tab !== 'assistant'} className="club-page">
-                        <Assistant {...shared} analysis={analysis} visible={tab === 'assistant'} />
+                        <Assistant
+                            onBack={() => navigate('home')}
+                            {...shared}
+                            analysis={analysis}
+                            visible={tab === 'assistant'}
+                        />
                     </div>
                 )}
                 {editor && (

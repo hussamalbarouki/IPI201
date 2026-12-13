@@ -271,6 +271,7 @@ function Player({ player }) {
                     {!!grant.allow_ai ? (
                         <div hidden={tab !== 'assistant'}>
                             <Assistant
+                                onBack={() => setTab('overview')}
                                 grant={grant}
                                 period={selected}
                                 comparison={comparison}

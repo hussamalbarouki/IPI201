@@ -228,7 +228,7 @@ export function ErrorText({ text, retry }) {
         </div>
     ) : null
 }
-export function Modal({ title, children, close }) {
+export function Modal({ title, children, close, footer, className = '' }) {
     return (
         <GlassDialog
             open
@@ -236,9 +236,10 @@ export function Modal({ title, children, close }) {
                 if (!open) close()
             }}
         >
-            <GlassDialogContent className="gym-dialog">
+            <GlassDialogContent className={('gym-dialog ' + className).trim()}>
                 <GlassDialogTitle>{title}</GlassDialogTitle>
                 <div className="dialog-scroll">{children}</div>
+                {footer}
             </GlassDialogContent>
         </GlassDialog>
     )

@@ -1,15 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, Button, ErrorText, Modal, number, Period, useAction, useLoad } from './ui'
 import { previousPeriod } from './ui'
-import { GlassTabs } from './glass/glass-tabs'
-import { GlassActionButton } from './glass/glass-action-button'
-import {
-    GlassPopover,
-    GlassPopoverContent,
-    GlassPopoverTitle,
-    GlassPopoverTrigger,
-    GlassPopoverClose,
-} from './glass/glass-popover'
+import { createPortal } from 'react-dom'
+import './conversation.css'
 
 export const modeNames = {
     chat: 'المحادثة',
@@ -90,7 +83,15 @@ function Answer({ text }) {
         })
 }
 
-export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, visible = true }) {
+export function Assistant({
+    onBack,
+    grant,
+    period,
+    setPeriod,
+    comparison,
+    analysis = 0,
+    visible = true,
+}) {
     const base = grant ? 'coach/players/' + grant.user_id + '/assistant' : 'assistant'
     const balancePath = grant ? 'coach/assistant' : 'assistant'
     const titles = { ...modeNames, ...coachNames }
@@ -115,7 +116,8 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
     const drafts = useRef({})
     const [copied, setCopied] = useState(null)
     const { data, error, retry } = useLoad(balancePath)
-    const [section, sectionSet] = useState('chat')
+    const [panel, setPanel] = useState(null)
+    const input = useRef(null)
     const [mode, modeSet] = useState('chat')
     const [fields, fieldsSet] = useState([])
     const [previous, previousSet] = useState(false)
@@ -142,26 +144,53 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
     const last = history.at(-1)
     const balance = remaining ?? data?.remaining
     useEffect(() => {
-        if (data?.enabled && !data.modes.includes('chat') && !history.length) sectionSet('tools')
+        if (data?.enabled && !data.modes.includes('chat') && !history.length) setPanel('tools')
     }, [data])
     const dated = fields.some((field) => field !== 'goal')
-    useEffect(() => {
+    useLayoutEffect(() => {
+        if (!visible) return
         const viewport = window.visualViewport
+        const root = document.getElementById('root')
+        const previousInert = root.inert
+        root.inert = true
+        document.documentElement.classList.add('in-conversation')
         function resize() {
-            chat.current?.style.setProperty(
-                '--chat-height',
-                Math.max(230, (viewport?.height || innerHeight) - 24) + 'px',
-            )
+            if (viewport?.scale > 1) return
+            const style = chat.current?.style
+            style?.setProperty('--visible-height', (viewport?.height ?? innerHeight) + 'px')
+            style?.setProperty('--visible-top', (viewport?.offsetTop ?? 0) + 'px')
+            if (follow.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight
         }
         resize()
         viewport?.addEventListener('resize', resize)
-        return () => viewport?.removeEventListener('resize', resize)
-    }, [section, visible])
-    useEffect(() => {
+        viewport?.addEventListener('scroll', resize)
+        window.addEventListener('resize', resize)
+        return () => {
+            root.inert = previousInert
+            document.documentElement.classList.remove('in-conversation')
+            viewport?.removeEventListener('resize', resize)
+            viewport?.removeEventListener('scroll', resize)
+            window.removeEventListener('resize', resize)
+        }
+    }, [visible])
+    useLayoutEffect(() => {
+        if (!input.current) return
+        const el = input.current
+        el.style.height = 'auto'
+        el.style.height = el.scrollHeight + 'px'
+        if (follow.current && feed.current) feed.current.scrollTop = feed.current.scrollHeight
+    }, [question, visible])
+    useLayoutEffect(() => {
         if (!feed.current || !history.length) return
         if (follow.current) feed.current.scrollTop = feed.current.scrollHeight
         else unseenSet(true)
-    }, [history, section, visible])
+    }, [history, visible])
+    useEffect(() => {
+        if (!visible) {
+            setPanel(null)
+            previewSet(null)
+        }
+    }, [visible])
     useEffect(() => {
         if (!visible) return
         function refresh() {
@@ -183,7 +212,7 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
     function choose(key) {
         drafts.current[mode] = question
         modeSet(key)
-        sectionSet('chat')
+        setPanel(null)
         questionSet(drafts.current[key] ?? templates[key]?.[0] ?? '')
         fieldsSet((templates[key]?.[1] || []).filter((field) => allowed.includes(field)))
         previousSet(false)
@@ -196,10 +225,11 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
         if (analysis > handledAnalysis.current && visible && data) {
             handledAnalysis.current = analysis
             if (available.includes('weekly')) choose('weekly')
-            else sectionSet('tools')
+            else setPanel('tools')
         }
     }, [analysis, visible, data])
     async function review() {
+        input.current?.blur()
         failureSet('')
         if (mode === 'compare' && !dated) throw new Error('اختر بيانات للمقارنة.')
         const body = {
@@ -214,6 +244,8 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
         previewSet({ ...result, body })
     }
     async function send() {
+        follow.current = true
+        unseenSet(false)
         pendingSet(true)
         try {
             const result = await api(base + '/answer', 'POST', {
@@ -227,6 +259,7 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
                     question: preview.body.question,
                     answer: result.answer,
                     fields: [...fields],
+                    payload: preview.payload,
                     mode,
                     time: new Date().toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }),
                 },
@@ -245,110 +278,120 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
             try {
                 remainingSet((await api(balancePath)).remaining)
             } catch {}
-            throw e
         } finally {
             pendingSet(false)
             previewSet(null)
         }
     }
+
     if (!visible) return null
-    if (data && !available.length) return <p className="panel">لا توجد أدوات متاحة حالياً.</p>
-    return (
-        <>
-            <header className="section-head">
-                <h1>{grant ? 'مساعد المدرب' : 'المساعد الذكي'}</h1>
-                {history.length > 0 && (
+    const tools = Object.keys(templates).filter((key) => available.includes(key))
+    const count = fields.length + Number(previous)
+    const disabled =
+        !(fresh ?? data)?.enabled || !available.includes(mode) || !balance || action.busy || pending
+    function newChat() {
+        drafts.current = {}
+        historySet([])
+        questionSet('')
+        fieldsSet([])
+        previousSet(false)
+        setCompare(false)
+        setBaseline(null)
+        setFallback(null)
+        failureSet('')
+        setCopied(null)
+        unseenSet(false)
+        follow.current = true
+        modeSet('chat')
+        if (!available.includes('chat')) setPanel('tools')
+    }
+    function openPanel(name) {
+        input.current?.blur()
+        setPanel(name)
+    }
+    const chooseTool = (key) => (
+        <Button staticSurface key={key} onClick={() => choose(key)}>
+            <Icon name={key} />
+            {titles[key]}
+            <Icon name="diagonal" />
+        </Button>
+    )
+    return createPortal(
+        <section
+            className="conversation"
+            aria-label={grant ? 'مساعد المدرب' : 'المساعد الذكي'}
+            ref={chat}
+        >
+            <header className="conversation-head">
+                <div className="chat-width">
                     <Button
-                        onClick={() => {
-                            historySet([])
-                            if (available.includes('chat')) modeSet('chat')
-                            setCompare(false)
-                            failureSet('')
-                            drafts.current = {}
-                            questionSet('')
-                            previousSet(false)
-                            fieldsSet([])
-                            setFallback(null)
-                            setCopied(null)
-                        }}
+                        aria-label={grant ? 'العودة إلى متابعة اللاعب' : 'العودة إلى الرئيسية'}
+                        onClick={onBack}
                     >
-                        محادثة جديدة
+                        <Icon name="back" />
                     </Button>
-                )}
-                {data && <span className="quota">رصيد اليوم · {number(balance)}</span>}
-            </header>
-            <GlassTabs
-                aria-label="أقسام المساعد"
-                value={section}
-                onValueChange={sectionSet}
-                options={[
-                    { value: 'chat', label: available.includes('chat') ? 'المحادثة' : 'نتيجة الأداة' },
-                    { value: 'tools', label: 'الأدوات' },
-                ]}
-            />
-            <ErrorText text={error} retry={retry} />
-            {(fresh ?? data)?.enabled === false && <p role="status">المساعد متوقف مؤقتاً.</p>}
-            {balance === 0 && <p role="status">يتجدد الرصيد عند منتصف الليل بتوقيت دمشق.</p>}
-            {section === 'tools' ? (
-                <div className="tool-grid">
-                    {Object.entries(templates)
-                        .filter(([key]) => available.includes(key))
-                        .map(([key, [prompt]]) => (
-                            <article className="panel stack" key={key}>
-                                <h2>{titles[key]}</h2>
-                                <p>{prompt}</p>
-                                <Button disabled={!(fresh ?? data)?.enabled} onClick={() => choose(key)}>
-                                    فتح الأداة
-                                </Button>
-                            </article>
-                        ))}
-                    {available.every((key) => key === 'chat') && <p>لا تتوفر أدوات حالياً.</p>}
-                </div>
-            ) : (
-                <section className="chat-shell" ref={chat}>
-                    <header className="chat-title">
-                        <strong>{titles[mode]}</strong>
-                        {mode !== 'chat' && available.includes('chat') && (
-                            <Button size="sm" onClick={() => choose('chat')}>
-                                سؤال عام
-                            </Button>
-                        )}
-                    </header>
-                    <div
-                        className="chat-feed"
-                        role="log"
-                        aria-label="الرسائل"
-                        ref={feed}
-                        onScroll={(e) => {
-                            const el = e.currentTarget
-                            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-                            if (follow.current) unseenSet(false)
-                        }}
+                    <div className="conversation-identity">
+                        <h1>{grant ? 'مساعد المدرب' : 'المساعد الذكي'}</h1>
+                        <div>
+                            {grant && <bdi>{grant.name}</bdi>}
+                            {data && <span>رصيد اليوم · {number(balance)}</span>}
+                        </div>
+                    </div>
+                    <Button
+                        aria-label="محادثة جديدة"
+                        title="محادثة جديدة"
+                        disabled={pending || action.busy}
+                        onClick={newChat}
                     >
-                        {!history.length && (
-                            <div className="chat-empty">
-                                <h2>ما سؤالك اليوم؟</h2>
-                                <p>
-                                    {grant
-                                        ? 'اسأل عن أداء اللاعب وحدّد المؤشرات المرفقة.'
-                                        : 'اسأل عن نشاطك أو وجباتك، واختر البيانات التي تريد مشاركتها.'}
-                                </p>
+                        <Icon name="new" />
+                        <span>محادثة جديدة</span>
+                    </Button>
+                </div>
+            </header>
+            <div
+                className="conversation-feed"
+                role="log"
+                aria-label="الرسائل"
+                ref={feed}
+                onScroll={(e) => {
+                    const el = e.currentTarget
+                    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 50
+                    if (follow.current) unseenSet(false)
+                }}
+            >
+                <div className="chat-width thread">
+                    {!history.length && (
+                        <div className="conversation-start">
+                            <div className="chat-symbol">
+                                <Icon name="spark" />
                             </div>
-                        )}
-                        {history.map((item, i) => (
-                            <React.Fragment key={i}>
-                                <article className="bubble outgoing">
-                                    <small>
-                                        أنت ·{' '}
-                                        {item.fields.map((key) => labels[key]).join('، ') || 'دون سجلات'}
-                                    </small>
-                                    <p>{item.question}</p>
-                                </article>
-                                <article className="bubble incoming">
-                                    <small>DeepSeek · {titles[item.mode]}</small>
-                                    <Answer text={item.answer} />
-                                    <small>{item.time}</small>
+                            <h2>{grant ? 'ما الذي تودّ تحليله؟' : 'كيف أساعدك اليوم؟'}</h2>
+                            {tools.length > 0 && (
+                                <div className="quick-tools">{tools.slice(0, 3).map(chooseTool)}</div>
+                            )}
+                        </div>
+                    )}
+                    {history.map((item, i) => (
+                        <div className="exchange" key={i}>
+                            <article className="question-message">
+                                <p dir="auto">{item.question}</p>
+                                {(item.fields.length > 0 || item.payload['التبادل السابق']) && (
+                                    <details>
+                                        <summary>البيانات المرفقة</summary>
+                                        <Payload payload={item.payload} />
+                                    </details>
+                                )}
+                            </article>
+                            <article className="response-message">
+                                <header>
+                                    <Icon name="spark" />
+                                    <bdi>DeepSeek</bdi>
+                                    {item.mode !== 'chat' && <small>· {titles[item.mode]}</small>}
+                                </header>
+                                <Answer text={item.answer} />
+                                <footer>
                                     <Button
+                                        staticSurface
                                         size="sm"
                                         onClick={() =>
                                             action.run(async () => {
@@ -357,139 +400,241 @@ export function Assistant({ grant, period, setPeriod, comparison, analysis = 0, 
                                             })
                                         }
                                     >
+                                        <Icon name="copy" />
                                         {copied === i ? 'تم النسخ' : 'نسخ الرد'}
                                     </Button>
-                                </article>
-                            </React.Fragment>
-                        ))}
-                    </div>
-                    {pending && <p role="status">جارٍ انتظار رد المساعد…</p>}
-                    {unseen && (
+                                    <time>{item.time}</time>
+                                </footer>
+                            </article>
+                        </div>
+                    ))}
+                </div>
+            </div>
+            <div className="chat-width compose-area">
+                {unseen && (
+                    <div className="jump">
                         <Button
-                            size="sm"
+                            aria-label="الرد الأخير"
                             onClick={() => {
                                 feed.current.scrollTop = feed.current.scrollHeight
+                                unseenSet(false)
                             }}
                         >
-                            الرد الأخير
+                            <Icon name="down" />
                         </Button>
-                    )}
-                    <form
-                        className="composer"
-                        onSubmit={(e) => {
-                            e.preventDefault()
-                            action.run(review)
-                        }}
-                    >
-                        <div className="attachment-row">
-                            <GlassPopover>
-                                <GlassPopoverTrigger>بيانات الرسالة</GlassPopoverTrigger>
-                                <GlassPopoverContent over="edge" side="top" className="attachments">
-                                    <GlassPopoverTitle>البيانات المشاركة</GlassPopoverTitle>
-                                    {Object.entries(labels)
-                                        .filter(([key]) => allowed.includes(key))
-                                        .map(([key, label]) => (
-                                            <label key={key}>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={fields.includes(key)}
-                                                    onChange={(e) =>
-                                                        fieldsSet(
-                                                            e.target.checked
-                                                                ? [...fields, key]
-                                                                : fields.filter((f) => f !== key),
-                                                        )
-                                                    }
-                                                />
-                                                {label}
-                                            </label>
-                                        ))}
-                                    {!grant && last && (
-                                        <label>
-                                            <input
-                                                type="checkbox"
-                                                checked={previous}
-                                                onChange={(e) => previousSet(e.target.checked)}
-                                            />
-                                            السؤال والرد السابقان
-                                        </label>
-                                    )}
-                                    <GlassPopoverClose>تم</GlassPopoverClose>
-                                </GlassPopoverContent>
-                            </GlassPopover>
-                            <small>
-                                {[
-                                    ...fields.map((f) => labels[f]),
-                                    ...(previous ? ['التبادل السابق'] : []),
-                                ].join('، ') || 'سؤال عام دون سجلات'}
-                            </small>
+                    </div>
+                )}
+                <ErrorText text={error} retry={retry} />
+                <ErrorText
+                    text={action.error || failure}
+                    retry={failure ? () => action.run(review) : undefined}
+                />
+                {fallback && <Button onClick={() => openPanel('fallback')}>الملخص المحلي</Button>}
+                {(fresh ?? data)?.enabled === false ? (
+                    <p role="status">المساعد متوقف مؤقتاً.</p>
+                ) : balance === 0 ? (
+                    <p role="status">يتجدد الرصيد عند منتصف الليل بتوقيت دمشق.</p>
+                ) : data && !available.length ? (
+                    <p role="status">لا توجد أدوات متاحة حالياً.</p>
+                ) : null}
+                <form
+                    className="chat-composer"
+                    onSubmit={(e) => {
+                        e.preventDefault()
+                        if (!disabled && question.trim()) action.run(review)
+                    }}
+                >
+                    {mode !== 'chat' && (
+                        <div className="selected-tool">
+                            <span>{titles[mode]}</span>
+                            {available.includes('chat') && (
+                                <Button
+                                    staticSurface
+                                    size="sm"
+                                    aria-label="سؤال عام"
+                                    onClick={() => choose('chat')}
+                                >
+                                    ×
+                                </Button>
+                            )}
                         </div>
-                        {dated && <Period value={period} onChange={setPeriod} />}
-                        {dated && (
+                    )}
+                    <textarea
+                        ref={input}
+                        dir="auto"
+                        aria-label="السؤال"
+                        placeholder="اكتب رسالتك…"
+                        rows={1}
+                        maxLength={2000}
+                        value={question}
+                        onChange={(e) => questionSet(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (
+                                e.key === 'Enter' &&
+                                !e.shiftKey &&
+                                !e.nativeEvent.isComposing &&
+                                window.matchMedia('(pointer:fine)').matches
+                            ) {
+                                e.preventDefault()
+                                e.currentTarget.form.requestSubmit()
+                            }
+                        }}
+                    />
+                    <div className="chat-actions">
+                        <Button
+                            staticSurface
+                            aria-label="بيانات الرسالة"
+                            onClick={() => openPanel('fields')}
+                        >
+                            <Icon name="paperclip" />
+                            البيانات{count > 0 && <b>{number(count)}</b>}
+                        </Button>
+                        {tools.length > 0 && (
+                            <Button staticSurface onClick={() => openPanel('tools')}>
+                                <Icon name="tools" />
+                                الأدوات
+                            </Button>
+                        )}
+                        <Button
+                            primary
+                            type="submit"
+                            aria-label="معاينة المشاركة"
+                            title="معاينة المشاركة"
+                            disabled={disabled || !question.trim()}
+                        >
+                            <Icon name="up" />
+                        </Button>
+                    </div>
+                </form>
+            </div>
+            {panel === 'tools' && (
+                <Modal
+                    className="chat-modal"
+                    title="الأدوات"
+                    close={() => setPanel(null)}
+                    footer={<Button onClick={() => setPanel(null)}>إغلاق</Button>}
+                >
+                    <div className="quick-tools">{tools.map(chooseTool)}</div>
+                </Modal>
+            )}
+            {panel === 'fields' && (
+                <Modal
+                    className="chat-modal"
+                    title="بيانات الرسالة"
+                    close={() => setPanel(null)}
+                    footer={
+                        <Button primary onClick={() => setPanel(null)}>
+                            تم
+                        </Button>
+                    }
+                >
+                    <div className="chat-options">
+                        {allowed.map((key) => (
+                            <label key={key}>
+                                <input
+                                    type="checkbox"
+                                    checked={fields.includes(key)}
+                                    onChange={(e) =>
+                                        fieldsSet(
+                                            e.target.checked
+                                                ? [...fields, key]
+                                                : fields.filter((f) => f !== key),
+                                        )
+                                    }
+                                />
+                                {labels[key]}
+                            </label>
+                        ))}
+                        {!grant && last && (
                             <label>
                                 <input
                                     type="checkbox"
-                                    checked={compare}
-                                    disabled={mode === 'compare'}
-                                    onChange={(e) => setCompare(e.target.checked)}
-                                />{' '}
-                                مقارنة بفترة أخرى
+                                    checked={previous}
+                                    onChange={(e) => previousSet(e.target.checked)}
+                                />
+                                السؤال والرد السابقان
                             </label>
                         )}
-                        {dated && compare && <Period value={prior} onChange={setBaseline} />}
-                        <textarea
-                            aria-label="السؤال"
-                            placeholder="اكتب رسالتك…"
-                            rows="2"
-                            maxLength={2000}
-                            value={question}
-                            onChange={(e) => questionSet(e.target.value)}
-                        />
-                        <div className="actions">
-                            <Button
-                                primary
-                                type="submit"
-                                disabled={
-                                    !(fresh ?? data)?.enabled ||
-                                    !available.includes(mode) ||
-                                    !balance ||
-                                    action.busy ||
-                                    !question.trim()
-                                }
-                            >
-                                معاينة المشاركة
-                            </Button>
-                        </div>
-                        <ErrorText
-                            text={action.error || failure}
-                            retry={failure ? () => action.run(review) : undefined}
-                        />
-                        {fallback && (
-                            <details>
-                                <summary>الملخص المحلي</summary>
-                                <Payload payload={fallback} />
-                            </details>
+                        {dated && (
+                            <>
+                                <Period value={period} onChange={setPeriod} />
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        checked={compare}
+                                        disabled={mode === 'compare'}
+                                        onChange={(e) => setCompare(e.target.checked)}
+                                    />
+                                    مقارنة بفترة أخرى
+                                </label>
+                                {compare && <Period value={prior} onChange={setBaseline} />}
+                            </>
                         )}
-                    </form>
-                </section>
-            )}
-            {preview && (
-                <Modal title="مشاركة الرسالة مع DeepSeek" close={() => !pending && previewSet(null)}>
-                    <Payload payload={preview.payload} />
-                    <Button disabled={pending} onClick={() => previewSet(null)}>
-                        إلغاء
-                    </Button>
-                    <GlassActionButton
-                        pendingLabel="جارٍ الإرسال"
-                        successLabel="تم الإرسال"
-                        errorLabel="إعادة المحاولة"
-                        onAction={send}
-                        onActionError={() => {}}
-                    >
-                        موافقة وإرسال
-                    </GlassActionButton>
+                    </div>
                 </Modal>
             )}
-        </>
+            {panel === 'fallback' && fallback && (
+                <Modal
+                    className="chat-modal"
+                    title="الملخص المحلي"
+                    close={() => setPanel(null)}
+                    footer={<Button onClick={() => setPanel(null)}>إغلاق</Button>}
+                >
+                    <Payload payload={fallback} />
+                </Modal>
+            )}
+            {preview && (
+                <Modal
+                    className="chat-modal"
+                    title="مشاركة الرسالة مع DeepSeek"
+                    close={() => !pending && previewSet(null)}
+                    footer={
+                        <div className="consent-actions">
+                            <Button primary disabled={pending} onClick={() => action.run(send)}>
+                                {pending ? 'جارٍ الإرسال…' : 'موافقة وإرسال'}
+                            </Button>
+                            <Button disabled={pending} onClick={() => previewSet(null)}>
+                                إلغاء
+                            </Button>
+                        </div>
+                    }
+                >
+                    <Payload payload={preview.payload} />
+                </Modal>
+            )}
+        </section>,
+        document.body,
+    )
+}
+
+const paths = {
+    back: 'M5 12h14m-7-7 7 7-7 7',
+    up: 'M12 20V4m-7 7 7-7 7 7',
+    down: 'M12 4v16m-7-7 7 7 7-7',
+    new: 'M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M9 15l1-4 9-9 3 3-9 9z',
+    tools: 'M4 6h7m4 0h5M4 18h3m4 0h9M4 12h11m4 0h1M11 4v4m4 2v4M7 16v4',
+    paperclip: 'M20 11 11 20a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8',
+    spark: 'M10 3c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v6m-3-3h6',
+    copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
+    diagonal: 'M18 18 6 6m0 11V6h11',
+    activity: 'M2 12h5l3-9 4 18 3-9h5',
+    meal: 'M4 3v5a3 3 0 0 0 6 0V3M7 3v18M19 3c-3 2-4 5-4 10h4m0-10v18',
+    weekly: 'M4 20v-6m8 6V4m8 16V9',
+}
+function Icon({ name }) {
+    return (
+        <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            <path d={paths[name] || paths.spark} />
+        </svg>
     )
 }
