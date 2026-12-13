@@ -24,6 +24,21 @@ class GymTest extends TestCase
         return User::create(['name' => 'متدرب', 'email' => $email, 'password' => 'test-password'])->refresh();
     }
 
+    public function test_rephrasing_a_sparse_record_answer_uses_one_daily_request(): void
+    {
+        $this->actingAs($this->user());
+        $this->postJson('/api/logs/activity', self::ACTIVITY)->assertNoContent();
+        config(['services.deepseek.key'=>'test']);
+        Http::fake(['api.deepseek.com/*'=>Http::sequence()
+            ->push(['choices'=>[['message'=>['content'=>'حصة واحدة لا تكفي للحكم على الانتظام']]]])
+            ->push(['choices'=>[['message'=>['content'=>'سجلت ٢٠ دقيقة مشياً. كرر الحصة بإيقاع مريح.']]]])]);
+        $body = self::QUESTION + ['mode'=>'activity','fields'=>['activity_daily']];
+        $ticket = $this->postJson('/api/assistant/preview',$body)->json('ticket');
+        $this->postJson('/api/assistant/answer',$body+['ticket'=>$ticket,'consent'=>true])
+            ->assertOk()->assertJsonPath('remaining',4)->assertJsonPath('answer','سجلت ٢٠ دقيقة مشياً. كرر الحصة بإيقاع مريح.');
+        Http::assertSentCount(2);
+    }
+
     public function test_coach_analytics_and_external_consent_are_separate(): void
     {
         $player = $this->user();
