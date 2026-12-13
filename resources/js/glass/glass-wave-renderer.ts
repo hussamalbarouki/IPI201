@@ -114,13 +114,7 @@ Field fieldAt(vec2 p) {
   return o;
 }
 
-/* The progressive blur, as the stacked blurred copies: near over sharp, far
-   over that, each taking over where the last ends.
 
-   Every read names its level. These calls sit inside branches that differ
-   from one pixel to the next, where the derivatives a plain texture() picks
-   its mip level from are undefined: along each branch's boundary it would
-   read a far smaller level, and draw the boundary as a thin dotted line. */
 vec3 side(sampler2D a, sampler2D b, sampler2D c, vec2 s, float tn, float tf) {
   vec2 uv = clamp(s, vec2(0.5), uSize - 0.5) / uSize;
   vec3 col = textureLod(a, uv, 0.0).rgb;
@@ -157,8 +151,7 @@ float continuousRectSDF(vec2 p, vec2 halfSize, float radius) {
   return (norm - 1.0) * a / max(length(gg), 1e-3);
 }
 
-/* The area's edge: the continuous corners of an iOS screen, or the circular
-   ones CSS draws. */
+
 float edgeSDF(vec2 p, vec2 halfSize, float radius) {
   if (uRound == 0) return continuousRectSDF(p, halfSize, radius);
   float r = min(radius, min(halfSize.x, halfSize.y));
@@ -233,7 +226,6 @@ void main() {
   float energy = uF[6], gravity = uF[10];
   float held = heldAt(p);
 
-  // ─── The two screens, through the swell (waveLens) ───
   vec2 s = p;
   vec2 split = vec2(0.0);
   if (uLens == 1) {
@@ -245,7 +237,6 @@ void main() {
     s = p - swollen + inward * gravity * exp(-r / 900.0) * held;
     split = (swollen - inward * gravity * exp(-r / 240.0) * held) * uAberration;
   }
-  // The progressive blur, read where the pixel is (waveBlurMask).
   float bu = w.d / (w.d > 0.0 ? uBlurAhead : uBlurBehind);
   float radius = energy * uBlur * exp(-bu * bu) * held;
   float tn = clamp(radius / max(uNear, 1e-3), 0.0, 1.0);
@@ -257,17 +248,10 @@ void main() {
   if (uContent == 1 && uF[17] > 0.5) cover = smoothstep(-coverZone, coverZone, w.d);
   if (uContent == 0) cover = 0.0;
 
-  // How much of this pixel the canvas owns. All of it when opaque; over a
-  // page, only what the wave changes: where the lens moves, splits or blurs
-  // the screen, and where the revealed screen has taken over from the
-  // content the page is still showing. Each reaches 1 well before its
-  // effect can be seen, so the hand-over to the page has no seam.
   float own = uFloor;
   if (own < 1.0) {
     float moved = max(smoothstep(0.03, 0.4, length(s - p)), smoothstep(0.03, 0.4, length(split)));
     own = max(own, max(moved, smoothstep(0.0, 0.6, radius)));
-    // (Ours, for a whole page: behind the front the page itself is the revealed screen already, so
-    // the canvas lets go of it uRelease points behind the front. 0: it keeps all of it, as the package does.)
     float kept = uRelease > 0.0 ? smoothstep(-uRelease - 40.0, -uRelease, w.d) : 1.0;
     if (uSame == 0 && uContent == 1) own = max(own, (1.0 - smoothstep(0.9, 1.0, cover)) * kept);
   }
@@ -283,7 +267,6 @@ void main() {
     }
   }
 
-  // ─── The colour (waveBand) ───
   float d = w.d, time = uF[5], glow = uF[11], rim = uF[13];
   vec2 c = p - uSize * 0.5;
   float inset = max(-edgeSDF(c, uSize * 0.5, uCorner), 0.0);
@@ -351,8 +334,6 @@ void main() {
     rgb = (rgb * a * (1.0 - hairA) + hair * hairA) / total;
   }
   float noise = dither(gl_FragCoord.xy) * 2.0 / 255.0;
-  // The colour over the screens, as the band view over the transition —
-  // premultiplied, so it lies as well over the page where the canvas is clear.
   float over = clamp(total + noise, 0.0, 1.0);
   outColor = vec4(col * own * (1.0 - over) + clamp(rgb + noise, 0.0, 1.0) * over, 1.0 - (1.0 - own) * (1.0 - over));
 }`;

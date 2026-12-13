@@ -55,7 +55,7 @@ def main():
             dialog.get_by_role("button", name="إنشاء حساب اللاعب").click()
             page.locator(".gym-dialog").wait_for(state="detached")
             page.get_by_role("button", name="القائمة").click()
-            page.get_by_role("menuitem", name="حصص المساعد").click()
+            page.get_by_role("menuitem", name="أدوات المساعد").click()
             page.get_by_label("بحث بالاسم أو البريد").fill(email)
             row = page.locator("article").filter(has_text=email)
             row.get_by_role("button", name="تعديل الحد").click()

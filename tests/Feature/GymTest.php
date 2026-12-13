@@ -24,6 +24,44 @@ class GymTest extends TestCase
         return User::create(['name' => 'متدرب', 'email' => $email, 'password' => 'test-password'])->refresh();
     }
 
+    public function test_coach_analytics_and_external_consent_are_separate(): void
+    {
+        $player = $this->user();
+        $coach = $this->user(User::COACH_EMAIL);
+        $coach->forceFill(['role'=>'admin','ai_daily_limit'=>20])->save();
+        $path = '/api/coach/players/'.$player->id;
+        $grant = self::QUESTION + ['scope'=>'both','consent'=>true];
+        $this->actingAs($player)->getJson($path.'/analytics')->assertForbidden();
+        $this->postJson('/api/logs/activity', self::ACTIVITY + ['note'=>'PRIVATE'])->assertNoContent();
+        $this->postJson('/api/logs/activity', self::ACTIVITY)->assertNoContent();
+        $this->postJson('/api/logs/meal', self::MEAL)->assertNoContent();
+        $this->postJson('/api/logs/meal', array_merge(self::MEAL,['calories'=>0]))->assertNoContent();
+        $this->putJson('/api/diary-grant',$grant)->assertOk();
+        $body = self::QUESTION + ['mode'=>'overview','fields'=>['activity_daily','meal_daily','activity_types']];
+        $this->actingAs($coach)->getJson($path.'/analytics')->assertOk()
+            ->assertJsonPath('current.activity.days',1)->assertJsonPath('current.activity.count',2)
+            ->assertJsonPath('current.activity.total',40)->assertJsonPath('current.meal.known',1)
+            ->assertJsonPath('current.meal.total',0)->assertJsonPath('current.activity.gap',30);
+        $this->postJson($path.'/assistant/preview',$body)->assertForbidden();
+        $this->actingAs($player)->putJson('/api/diary-grant',$grant+['allow_ai'=>true])->assertOk();
+        $this->actingAs($coach)->getJson($path.'/analytics'.self::PERIOD.'&compare_from=2026-09-01&compare_to=2026-09-30')->assertForbidden();
+        foreach (['goal','names','notes'] as $field) {
+            $this->postJson($path.'/assistant/preview',array_merge($body,['fields'=>[$field]]))->assertForbidden();
+        }
+        $preview = $this->postJson($path.'/assistant/preview',$body)->assertOk();
+        $this->assertStringNotContainsString('PRIVATE',$preview->getContent());
+        $this->actingAs($player)->putJson('/api/diary-grant',$grant+['allow_ai'=>true])->assertOk();
+        Http::fake(['api.deepseek.com/*'=>Http::response(['choices'=>[['message'=>['content'=>'نتيجة']]]])]);
+        config(['services.deepseek.key'=>'test']);
+        $this->actingAs($coach)->postJson($path.'/assistant/answer',$body+['ticket'=>$preview->json('ticket'),'consent'=>true])->assertConflict();
+        Http::assertNothingSent();
+        $ticket = $this->postJson($path.'/assistant/preview',$body)->json('ticket');
+        $this->postJson($path.'/assistant/answer',$body+['ticket'=>$ticket,'consent'=>true])->assertOk()->assertJsonPath('remaining',19);
+        $this->actingAs($player)->getJson('/api/assistant')->assertJsonPath('remaining',5);
+        $this->deleteJson('/api/diary-grant')->assertNoContent();
+        $this->actingAs($coach)->getJson($path.'/analytics')->assertForbidden();
+    }
+
     public function test_diary_access_requires_current_grant_and_matches_dates_and_owner(): void
     {
         $player = $this->user();

@@ -32,23 +32,23 @@ precision highp float;
 in vec2 vUV;
 out vec4 outColor;
 uniform sampler2D uPage;
-uniform vec2  uRes;     // the field, CSS px
+uniform vec2  uRes;
 uniform float uDpr;
-uniform vec2  uO;       // the point, CSS px from the field's top left
-uniform float uSpan;    // the length the lean is measured by, CSS px
-uniform float uReach;   // where the field ends, CSS px from the point
-uniform float uScale;   // 0..1, how hard the page moves, by the span
-uniform float uGather;  // 0..1, pull towards the point (a lean its caller drives: up to 2)
-uniform float uHaze;    // 0..1, how much the gather softens
-uniform float uFront;   // the crest, CSS px from the point
-uniform float uWidth;   // crest half-width, CSS px
-uniform float uRing;    // 0..1, ripple strength (fades as it travels)
-uniform vec2  uLean;    // the pull at the point, and the share of the span it fades over
-uniform vec4  uWave;    // the haze, the crest, the trough and the wake, CSS px
-uniform float uSplit;   // how far apart the colours are read at the crest, CSS px
-uniform vec4  uKeep;    // what is left as it is: its centre and its half size, CSS px (no size: nothing is)
-uniform float uKeepR;   // its corner radius, CSS px
-uniform float uKeepSoft; // how far in from its edge the picture fades out, CSS px (0: at the edge)
+uniform vec2  uO;
+uniform float uSpan;
+uniform float uReach;
+uniform float uScale;
+uniform float uGather;
+uniform float uHaze;
+uniform float uFront;
+uniform float uWidth;
+uniform float uRing;
+uniform vec2  uLean;
+uniform vec4  uWave;
+uniform float uSplit;
+uniform vec4  uKeep;
+uniform float uKeepR;
+uniform float uKeepSoft;
 
 vec4 page(vec2 p, float lod) {
   return textureLod(uPage, clamp(p / uRes, vec2(0.0), vec2(1.0)), lod);
@@ -71,39 +71,26 @@ void main() {
   vec2 d = px - uO;
   float dist = length(d);
   vec2 dir = dist > 0.001 ? d / dist : vec2(0.0);
-  // The field ends where nothing is moved any more: past it the page itself shows.
   float within = 1.0 - smoothstep(0.6 * uReach, uReach, dist);
 
-  // Gather: read further out near the point, so the page there is drawn in towards it. The
-  // softening rings it: the point is where something is about to stand, and the blur comes in around it.
   float near = exp(-dist / (uLean.y * uSpan));
   vec2 move = d * uGather * uLean.x * near;
   float blur = uHaze * uWave.x * uScale * near * near * smoothstep(48.0, 48.0 + 0.22 * uSpan, dist);
 
-  // The crest pushes the page on as it passes and a weaker trough behind it pulls back, so the
-  // surface ripples and springs flat. It runs out of the point, every way alike.
   float u = (dist - uFront) / uWidth;
   float crest = exp(-u * u);
   float trough = exp(-pow(abs((u + 2.6) / 1.4), 2.0));
   move -= dir * (crest * uWave.y - trough * uWave.z) * uRing * uScale;
-  // Heaviest just behind the crest, easing out ahead of it and over a longer run behind.
   blur += uWave.w * uScale * uRing * exp(-pow(abs((u * 0.5 + 0.2) / 0.9), 2.0));
 
   move *= within;
   blur *= within;
 
-  // The picture shows only where it differs from the page under it.
   float shown = smoothstep(0.2, 1.2, length(move) + blur);
-  // What was pressed is left as it is, live: the page leans in around it.
   if (uKeep.z > 0.0) {
     vec2 q = abs(px - uKeep.xy) - uKeep.zw + uKeepR;
-    // (A box of room around what was pressed lets the picture go softly, over its room: light
-    // that reaches past the glass, a lit thumb's halo, fades there and is not cut off on a line.)
     shown *= smoothstep(-0.5 - uKeepSoft, 0.5, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uKeepR);
   }
-  // Where it does not show, the picture is not read at all. (Only this: the lines above stay as
-  // they are written. Keeping the ripple's own lines for when a ripple runs would spare three
-  // exponentials a pixel, and the compiler then rounds one value in two million another way.)
   if (shown <= 0.0) {
     outColor = vec4(0.0);
     return;
@@ -112,7 +99,6 @@ void main() {
   vec2 sp = px + move;
   vec4 col = soft(sp, blur);
 
-  // A hairline of colour either side of the crest, as soft as the page around it.
   float split = crest * uRing * uSplit * uScale * within;
   if (split > 0.3) {
     float lod = max(0.0, log2(blur * uDpr / 5.0));

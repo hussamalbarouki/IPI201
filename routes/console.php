@@ -12,6 +12,7 @@ Artisan::command('gym:admin {email} {name}', function () {
     validator($data, ['email' => 'required|email|max:190|unique:users', 'name' => 'required|string|max:120', 'password' => 'required|string|min:12|max:72'])->validate();
     $user = new User($data);
     $user->role = 'admin';
+    $user->ai_daily_limit = 20;
     $user->save();
 });
 
